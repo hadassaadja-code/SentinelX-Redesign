@@ -1,11 +1,13 @@
 // Organisation : tableau de bord, projets, applications et autorisations, membres et invitations, abonnement, paramètres.
 import { config } from '../config.js'
-import { prisma, asPlatform, HttpError, PLANS, planOf, ROLES, secured, str, EMAIL, audit, usage, withLock, templates, sendMail, alert, sendWebhook, hashPassword, recordUsage } from '../core.js'
+import { prisma, asPlatform, HttpError, PLANS, planOf, ROLES, secured, str, EMAIL, audit, usage, withLock, templates, sendMail, alert, sendWebhook, hashPassword, recordUsage, can } from '../core.js'
 import { encrypt, randomToken, sha256 } from '../security.js'
 import { assertAllowedUrl } from '../scanners/http.js'
 import { verifyOwnership, VERIFY_PREFIX } from '../verify.js'
 import { billingMode, createCheckout, createPortal, stripe } from '../billing.js'
 import { checkApplication } from '../monitor.js'
+import { buildProjectReport } from '../vectors.js'
+import { buildProjectPdf } from '../report.js'
 
 const ENVS = ['DEVELOPMENT', 'STAGING', 'PRODUCTION']
 const SCOPES = ['PASSIVE', 'ACTIVE', 'LOAD']
@@ -25,7 +27,7 @@ export default async function orgRoutes(app: any) {
     const d30 = new Date(Date.now() - 30 * 86400_000), d7 = new Date(Date.now() - 7 * 86400_000)
     const [projects, apps, scans, bySev, byModule, incidents, recent, newFindings, fixedFindings, openIncidents, byApp] = await Promise.all([
       prisma.project.count({ where: { archived: false } }),
-      prisma.application.findMany({ select: { id: true, name: true, url: true, environment: true, lastStatus: true, lastResponseMs: true, monitoring: true, authorized: true, verifiedAt: true, sslExpiresAt: true, lastCheckedAt: true } }),
+      prisma.application.findMany({ select: { id: true, name: true, url: true, environment: true, lastStatus: true, lastResponseMs: true, monitoring: true, authorized: true, verifiedAt: true, sslExpiresAt: true, lastCheckedAt: true, lastPosture: true } }),
       prisma.scan.count(),
       prisma.finding.groupBy({ by: ['severity'], where: open, _count: true }),
       prisma.finding.groupBy({ by: ['module'], where: open, _count: true }),
@@ -52,6 +54,10 @@ export default async function orgRoutes(app: any) {
     const uptimes = await Promise.all(apps.filter((a) => a.monitoring).map(async (a) => [a.id, await uptime(a.id, 24)] as const))
     const lastScore = new Map<string, number | null>()
     for (const s of recent) if (!lastScore.has(s.applicationId)) lastScore.set(s.applicationId, s.score)
+    // Score de sécurité du dernier audit et du précédent, par application
+    const secScores = new Map<string, Array<number | null>>()
+    for (const s of sums) if (s.security?.score != null && !s.load) { const l = secScores.get(s.appId) ?? []; if (l.length < 2) { l.push(s.security.score); secScores.set(s.appId, l) } }
+    const parsePosture = (p: string) => { try { return p ? JSON.parse(p) : null } catch { return null } }
     const highByApp = Object.fromEntries(byApp.map((b: any) => [b.applicationId, b._count]))
     // Temps moyen de correction (constats corrigés sur 30 jours)
     const fixed = await prisma.finding.findMany({ where: { status: { in: ['FIXED', 'RETESTED', 'CLOSED'] }, createdAt: { gte: d30 } }, select: { firstSeenAt: true, createdAt: true }, take: 200 })
@@ -64,7 +70,7 @@ export default async function orgRoutes(app: any) {
       securityScore: avg(sums.filter((s) => s.security?.score != null).map((s) => s.security.score)),
       scansThisWeek: await prisma.scan.count({ where: { createdAt: { gte: d7 } } }),
       fixedFindings, openIncidents, mttrDays,
-      apps: apps.map((a) => ({ ...a, uptime24h: uptimes.find(([id]) => id === a.id)?.[1] ?? null, lastScore: lastScore.get(a.id) ?? null, highOpen: highByApp[a.id] ?? 0 })),
+      apps: apps.map((a) => ({ ...a, lastPosture: undefined, posture: parsePosture(a.lastPosture), uptime24h: uptimes.find(([id]) => id === a.id)?.[1] ?? null, lastScore: lastScore.get(a.id) ?? null, securityScore: secScores.get(a.id)?.[0] ?? null, prevSecurityScore: secScores.get(a.id)?.[1] ?? null, highOpen: highByApp[a.id] ?? 0 })),
       incidents,
       trend: recent.slice().reverse().map((s) => ({ id: s.id, app: s.application.name, score: s.score, date: s.createdAt })),
       findingsPerDay: Object.entries(days).map(([date, n]) => ({ date, n })),
@@ -90,6 +96,18 @@ export default async function orgRoutes(app: any) {
       prisma.scan.findMany({ where: { applicationId: { in: ids }, status: 'DONE' }, orderBy: { createdAt: 'desc' }, take: 10, select: { score: true, createdAt: true, applicationId: true } }),
     ])
     return { scans, findings: Object.fromEntries(findings.map((f: any) => [f.severity, f._count])), incidents, avgScore: last.length ? Math.round(last.reduce((a, s) => a + (s.score ?? 0), 0) / last.length) : null }
+  }))
+  // Rapport de sécurité du projet : vecteurs d'attaque, authentification/autorisation, chiffrement, priorités
+  app.get('/projects/:id/report', secured('report.read', async (ctx, req, reply) => {
+    const data = await buildProjectReport(req.params.id, ctx.org.name)
+    if (!data) throw new HttpError(404, 'Projet introuvable')
+    if (String(req.query?.format ?? '') === 'pdf') {
+      can(ctx, 'report.download')
+      await audit(req, ctx, 'report.project', `${data.project.name} (pdf)`)
+      const pdf = await buildProjectPdf(data)
+      return reply.header('content-type', 'application/pdf').header('content-disposition', `${req.query?.inline ? 'inline' : 'attachment'}; filename="sentinelx-projet-${data.project.id}.pdf"`).send(pdf)
+    }
+    return data
   }))
   app.post('/projects', secured('project.manage', async (ctx, req) => {
     const name = str(req.body?.name, 80)
@@ -255,7 +273,7 @@ export default async function orgRoutes(app: any) {
     const scopes = (Array.isArray(b.scopes) ? b.scopes : ['PASSIVE']).filter((s: string) => SCOPES.includes(s))
     if (!scopes.includes('PASSIVE')) scopes.unshift('PASSIVE')
     // Les contrôles actifs et les tests de charge exigent une validation spécifique : propriété vérifiée ou environnement hors production
-    if ((scopes.includes('ACTIVE') || scopes.includes('LOAD')) && !a.verifiedAt && a.environment === 'PRODUCTION') throw new HttpError(400, 'Les contrôles actifs et tests de charge sur un environnement de production exigent une vérification préalable de la propriété du domaine (DNS, fichier ou balise meta).')
+    if (config.requireDomainVerification && (scopes.includes('ACTIVE') || scopes.includes('LOAD')) && !a.verifiedAt && a.environment === 'PRODUCTION') throw new HttpError(400, 'Les contrôles actifs et tests de charge sur un environnement de production exigent une vérification préalable de la propriété du domaine (DNS, fichier ou balise meta).')
     if (scopes.includes('ACTIVE') && !ctx.plan.activeScans) throw new HttpError(402, `Les contrôles actifs ne sont pas inclus dans la formule ${ctx.plan.label}`)
     if ((scopes.includes('ACTIVE') || scopes.includes('LOAD')) && b.activeDeclaration !== true) throw new HttpError(400, 'Confirmez explicitement l\'autorisation des contrôles actifs / tests de charge')
     const months = Math.max(1, Math.min(24, Number(b.months) || 12))

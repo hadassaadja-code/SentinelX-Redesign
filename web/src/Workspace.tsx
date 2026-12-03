@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, ENV_FR, SEVS, SEV_FR, SEV_VAR, MODULE_FR, fmt, fmtDate, ago } from './api'
 import { Empty, Err, Icon, Loading, Modal, PageHead, CopyBtn, Ok, Skeleton, useAction, useAuth, useCan, useLoad } from './ui'
 import { HBars, LineChart, BarChart } from './charts'
+import { Num } from './motion'
 
 // ================= TABLEAU DE BORD (10.1) =================
 export function Dashboard() {
@@ -18,11 +19,32 @@ export function Dashboard() {
     { label: 'Activer le monitoring', done: d.apps.some((a: any) => a.monitoring), to: '/app/monitoring' },
   ]
   const onboarding = steps.some((s) => !s.done)
+  const hour = new Date().getHours()
+  const hello = hour < 5 || hour >= 18 ? 'Bonsoir' : 'Bonjour'
+  const first = String(me.user.name ?? '').trim().split(/\s+/)[0] || me.user.name
+  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const attention = (d.severities.CRITICAL ?? 0) + (d.severities.HIGH ?? 0)
+  const summary = d.scans === 0
+    ? 'Aucun audit pour l\'instant : déclarez une application autorisée et lancez votre premier audit.'
+    : attention > 0
+      ? `${attention} constat(s) critique(s) ou élevé(s) ouvert(s) attendent une correction.`
+      : d.openFindings > 0
+        ? `${d.openFindings} constat(s) ouvert(s), aucun critique ni élevé.`
+        : 'Aucun constat ouvert : vos applications sont à jour.'
   return (
     <>
-      <PageHead title="Tableau de bord" sub={`${me.org.name} — formule ${me.plan.label}`}>
-        <Link className="btn" to="/app/scans">Lancer un audit</Link>
-      </PageHead>
+      <div className="welcome">
+        <div>
+          <span className="eyebrow">{today} · {me.org.name} · formule {me.plan.label}</span>
+          <h1>{hello}, {first}</h1>
+          <p className={'muted' + (attention > 0 ? ' attention' : '')}>{summary}</p>
+        </div>
+        <div className="row">
+          {d.applications === 0 && <Link className="btn ghost" to="/app/projects"><Icon name="plus" />Ajouter une application</Link>}
+          {attention > 0 && <Link className="btn ghost" to="/app/findings?open=true"><Icon name="bug" />Voir les constats</Link>}
+          <Link className="btn" to="/app/scans"><Icon name="play" />Lancer un audit</Link>
+        </div>
+      </div>
       {onboarding && (
         <div className="card">
           <h2>Premiers pas</h2>
@@ -32,15 +54,15 @@ export function Dashboard() {
         </div>
       )}
       <div className="grid g5" style={{ marginBottom: 16 }}>
-        <div className="stat"><span className="ic"><Icon name="folder" /></span><b>{d.projects}</b><span>Projets</span></div>
-        <div className="stat"><span className="ic"><Icon name="globe" /></span><b>{d.applications}</b><span>Applications</span></div>
-        <div className="stat"><span className="ic"><Icon name="radar" /></span><b>{d.scans}</b><span>Audits réalisés <small className="muted">· {d.scansThisWeek} cette semaine</small></span></div>
-        <div className="stat"><span className="ic"><Icon name="bug" /></span><b>{d.openFindings}</b><span>Constats ouverts</span></div>
-        <div className="stat"><b style={{ color: d.severities.CRITICAL ? 'var(--crit)' : undefined }}>{d.severities.CRITICAL}</b><span>Critiques</span></div>
-        <div className="stat"><b>{d.qaRate != null ? d.qaRate + ' %' : '—'}</b><span>Taux de réussite QA</span></div>
-        <div className="stat"><b>{d.securityScore ?? '—'}</b><span>Score de sécurité</span></div>
-        <div className="stat"><span className="ic"><Icon name="gauge" /></span><b>{d.perfScore ?? '—'}</b><span>Score de performance</span></div>
-        <div className="stat"><b style={{ color: d.openIncidents ? 'var(--danger)' : undefined }}>{d.openIncidents}</b><span>Incidents ouverts</span></div>
+        <div className="stat"><span className="ic"><Icon name="folder" /></span><b><Num value={d.projects} /></b><span>Projets</span></div>
+        <div className="stat"><span className="ic"><Icon name="globe" /></span><b><Num value={d.applications} /></b><span>Applications</span></div>
+        <div className="stat"><span className="ic"><Icon name="radar" /></span><b><Num value={d.scans} /></b><span>Audits réalisés <small className="muted">· {d.scansThisWeek} cette semaine</small></span></div>
+        <div className="stat"><span className="ic"><Icon name="bug" /></span><b><Num value={d.openFindings} /></b><span>Constats ouverts</span></div>
+        <div className="stat"><b style={{ color: d.severities.CRITICAL ? 'var(--crit)' : undefined }}><Num value={d.severities.CRITICAL} /></b><span>Critiques</span></div>
+        <div className="stat"><b><Num value={d.qaRate} suffix=" %" empty={<span className="na">—</span>} /></b><span>Taux de réussite QA{d.qaRate == null && <small className="muted"> · après le premier audit</small>}</span></div>
+        <div className="stat"><b><Num value={d.securityScore} empty={<span className="na">—</span>} /></b><span>Score de sécurité{d.securityScore == null && <small className="muted"> · après le premier audit</small>}</span></div>
+        <div className="stat"><span className="ic"><Icon name="gauge" /></span><b><Num value={d.perfScore} empty={<span className="na">—</span>} /></b><span>Score de performance{d.perfScore == null && <small className="muted"> · après le premier audit</small>}</span></div>
+        <div className="stat"><b style={{ color: d.openIncidents ? 'var(--danger)' : undefined }}><Num value={d.openIncidents} /></b><span>Incidents ouverts</span></div>
         <div className="stat"><span className="ic"><Icon name="clock" /></span><b>{d.mttrDays != null ? `${d.mttrDays} j` : '—'}</b><span>Délai moyen de correction <small className="muted">· {d.fixedFindings} corrigé(s) / 30 j</small></span></div>
       </div>
       <div className="grid g2">
@@ -54,7 +76,7 @@ export function Dashboard() {
         </div>
         <div className="card">
           <h2>Évolution du score global</h2>
-          {d.trend.length === 0 ? <Empty>Aucun audit terminé pour l'instant.</Empty> : (
+          {d.trend.length === 0 ? <Empty icon="radar" action={<Link className="btn sm" to="/app/scans">Lancer un audit</Link>}>Aucun audit terminé pour l'instant.</Empty> : (
             <LineChart labels={d.trend.map((t: any) => fmtDate(t.date))} series={[{ name: 'Score global', values: d.trend.map((t: any) => t.score) }]} max={100} />
           )}
           <div className="muted small">Les {d.trend.length} derniers audits terminés, du plus ancien au plus récent (score sur 100).</div>
@@ -65,15 +87,16 @@ export function Dashboard() {
         </div>
         <div className="card">
           <h2>État des applications</h2>
-          {d.apps.length === 0 ? <Empty>Aucune application enregistrée.</Empty> : (
+          {d.apps.length === 0 ? <Empty icon="globe" action={<Link className="btn sm" to="/app/projects">Ajouter une application</Link>}>Aucune application enregistrée.</Empty> : (
             <div className="tablewrap"><table>
-              <thead><tr><th>Application</th><th>Disponibilité</th><th>Dernier score</th><th>Critiques / élevés</th><th></th></tr></thead>
+              <thead><tr><th>Application</th><th>Disponibilité</th><th>Sécurité</th><th>Protections</th><th>Critiques / élevés</th><th></th></tr></thead>
               <tbody>
                 {d.apps.map((a: any) => (
                   <tr key={a.id}>
                     <td><span className={`dot ${a.lastStatus}`} /><b>{a.name}</b><div className="muted small">{ENV_FR[a.environment]}{!a.authorized && ' · non autorisée'}{a.verifiedAt && ' · propriété vérifiée'}</div></td>
                     <td className="small">{a.monitoring ? (a.uptime24h != null ? `${a.uptime24h} % / 24 h` : 'en attente') : <span className="muted">non surveillée</span>}{a.lastResponseMs != null && <div className="muted">{a.lastResponseMs} ms</div>}</td>
-                    <td><b>{a.lastScore ?? '—'}</b></td>
+                    <td>{a.securityScore != null ? <><b>{a.securityScore}</b>{a.prevSecurityScore != null && a.prevSecurityScore !== a.securityScore && <span className={'small ' + (a.securityScore < a.prevSecurityScore ? 'trend-down' : 'trend-up')} title={`Audit précédent : ${a.prevSecurityScore}`}> {a.securityScore < a.prevSecurityScore ? '▼' : '▲'} {Math.abs(a.securityScore - a.prevSecurityScore)}</span>}<div className="muted small">global {a.lastScore ?? '—'}</div></> : <span className="muted">—</span>}</td>
+                    <td>{a.posture ? <span className="posture" title="Relevé par le monitoring à chaque vérification">{[['https', 'HTTPS'], ['hsts', 'HSTS'], ['csp', 'CSP'], ['frame', 'Anti-clickjacking'], ['nosniff', 'nosniff'], ['cookies', 'Cookies']].map(([k, l]) => <span key={k} className={'pz ' + (a.posture[k] ? 'on' : 'off')} title={`${l} : ${a.posture[k] ? 'présent' : 'absent'}`}>{l}</span>)}</span> : <span className="muted small">{a.monitoring ? 'en attente' : 'activer le monitoring'}</span>}</td>
                     <td>{a.highOpen ? <span className="badge bad">{a.highOpen}</span> : <span className="badge ok">0</span>}</td>
                     <td><Link to={`/app/scans?app=${a.id}`} className="small">Auditer</Link></td>
                   </tr>
@@ -193,6 +216,7 @@ function ProjectCard({ p, members, refresh }: { p: any; members: any[]; refresh:
           )}
         </div>
         <div className="row">
+          <Link className="btn ghost sm" to={`/app/projects/${p.id}/report`} title="Vecteurs d'attaque, authentification, chiffrement et priorités"><Icon name="shield" />Rapport de sécurité</Link>
           <button className="btn ghost sm" onClick={async () => setStats(stats ? null : await api(`/projects/${p.id}/stats`))}>{stats ? 'Masquer les statistiques' : 'Statistiques'}</button>
           {can.manage && !edit && (
             <>
@@ -278,12 +302,16 @@ function AuthorizeModal({ a, onClose, refresh }: { a: any; onClose: () => void; 
     if (await act.run(async () => setVerifyMsg(await api(`/applications/${a.id}/verify`, { method: 'POST' })))) { ver.reload(); refresh() }
   }
   const needsActive = scopes.includes('ACTIVE') || scopes.includes('LOAD')
+  // Vérification de propriété du domaine : contournée pendant le développement (REQUIRE_DOMAIN_VERIFICATION), exigée en production
+  const requireVerif = me.features?.requireDomainVerification !== false
+  const step = (n: number) => (requireVerif ? n : n - 1)
   return (
     <Modal title={`Autorisation d'audit — ${a.name}`} onClose={onClose} wide>
-      <p className="muted small">Aucun audit n'est lancé sans autorisation explicite. Les contrôles actifs et tests de charge exigent une validation spécifique, et une vérification de propriété en production.</p>
+      <p className="muted small">Aucun audit n'est lancé sans autorisation explicite. Les contrôles actifs et tests de charge exigent une validation spécifique{requireVerif && ', et une vérification de propriété en production'}.</p>
+      {!requireVerif && <p className="note small">Mode développement : la vérification de la propriété du domaine est désactivée. Elle sera réactivée pour l'utilisation en production.</p>}
       <Err msg={act.error} />
-      <h3>1. Vérification de la propriété du domaine {ver.data?.verifiedAt && <span className="badge ok">Vérifiée ({ver.data.method}) le {fmtDate(ver.data.verifiedAt)}</span>}</h3>
-      {ver.data && !ver.data.verifiedAt && (
+      {requireVerif && <h3>1. Vérification de la propriété du domaine {ver.data?.verifiedAt && <span className="badge ok">Vérifiée ({ver.data.method}) le {fmtDate(ver.data.verifiedAt)}</span>}</h3>}
+      {requireVerif && ver.data && !ver.data.verifiedAt && (
         <div className="subform" style={{ display: 'block' }}>
           <p className="small">Prouvez que vous contrôlez <b>{new URL(a.url).hostname}</b> par l'une de ces méthodes, puis cliquez sur « Vérifier » :</p>
           {ver.data.methods.map((m: any) => <div key={m.id} className="small" style={{ marginBottom: 8 }}><b>{m.label}</b><div className="mono" style={{ marginTop: 2 }}>{m.instructions}</div></div>)}
@@ -291,12 +319,12 @@ function AuthorizeModal({ a, onClose, refresh }: { a: any; onClose: () => void; 
           {verifyMsg && <div className={verifyMsg.ok ? 'note ok' : 'err'} style={{ marginTop: 8 }}>{verifyMsg.ok ? `Propriété vérifiée (${verifyMsg.method}). ` : 'Vérification échouée. '}{verifyMsg.detail}</div>}
         </div>
       )}
-      <h3 style={{ marginTop: 16 }}>2. Périmètre autorisé</h3>
+      <h3 style={{ marginTop: requireVerif ? 16 : 0 }}>{step(2)}. Périmètre autorisé</h3>
       <label className="chk"><input type="checkbox" checked disabled /><span><b>Contrôles passifs</b> — lecture seule : en-têtes, TLS, fichiers exposés, QA, mesures de performance.</span></label>
       <label className="chk"><input type="checkbox" checked={scopes.includes('ACTIVE')} onChange={() => toggle('ACTIVE')} disabled={!me.plan.activeScans} /><span><b>Contrôles actifs non destructifs</b> — réflexion de paramètres, signatures d'erreur SQL, redirections ouvertes, CORS, rafale de requêtes API.{!me.plan.activeScans && <span className="muted"> Non inclus dans la formule {me.plan.label}.</span>}</span></label>
       <label className="chk"><input type="checkbox" checked={scopes.includes('LOAD')} onChange={() => toggle('LOAD')} /><span><b>Tests de charge</b> — jusqu'à {me.plan.loadVus} utilisateurs virtuels pendant {me.plan.loadSeconds} s, arrêt automatique en cas de dégradation.</span></label>
       <label className="f" style={{ maxWidth: 240, marginTop: 10 }}>Durée de validité<select value={months} onChange={(e) => setMonths(Number(e.target.value))}>{[1, 3, 6, 12, 24].map((m) => <option key={m} value={m}>{m} mois</option>)}</select></label>
-      <h3 style={{ marginTop: 16 }}>3. Déclaration</h3>
+      <h3 style={{ marginTop: 16 }}>{step(3)}. Déclaration</h3>
       <label className="chk">
         <input type="checkbox" checked={declared} onChange={(e) => setDeclared(e.target.checked)} />
         <span>Je déclare être propriétaire de <b>{a.url}</b> ou détenir une autorisation écrite pour la tester. Cette déclaration est enregistrée dans le journal de l'organisation avec mon identité et la date.</span>
@@ -307,7 +335,7 @@ function AuthorizeModal({ a, onClose, refresh }: { a: any; onClose: () => void; 
           <span>J'autorise spécifiquement les <b>contrôles actifs et/ou tests de charge</b> sur cette cible et j'ai informé les équipes concernées.</span>
         </label>
       )}
-      {needsActive && !a.verifiedAt && a.environment === 'PRODUCTION' && <div className="note warn">Environnement de production : la vérification de propriété est obligatoire pour les contrôles actifs et tests de charge.</div>}
+      {requireVerif && needsActive && !a.verifiedAt && a.environment === 'PRODUCTION' && <div className="note warn">Environnement de production : la vérification de propriété est obligatoire pour les contrôles actifs et tests de charge.</div>}
       <div className="row" style={{ marginTop: 14 }}>
         <button className={'btn' + (act.busy ? ' busy' : '')} disabled={!declared || (needsActive && !activeDeclared) || act.busy} onClick={async () => { if (await act.run(() => api(`/applications/${a.id}/authorize`, { method: 'POST', body: { declaration: true, activeDeclaration: activeDeclared, scopes, months } }), { success: 'Autorisation enregistrée et journalisée.' })) { refresh(); onClose() } }}>Confirmer l'autorisation</button>
         {a.authorized && <button className="btn danger" onClick={async () => { if (window.confirm("Révoquer l'autorisation ? Le monitoring et les audits planifiés seront désactivés.") && (await act.run(() => api(`/applications/${a.id}/revoke-authorization`, { method: 'POST' })))) { refresh(); onClose() } }}>Révoquer</button>}

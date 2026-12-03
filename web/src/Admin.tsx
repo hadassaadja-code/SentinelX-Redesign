@@ -21,7 +21,7 @@ export function Notifications() {
   }
   return (
     <>
-      <PageHead title="Notifications" sub="Audits terminés, vulnérabilités critiques, indisponibilités, certificats, quotas et abonnement.">
+      <PageHead title="Notifications" sub="Audits terminés, vulnérabilités critiques ou élevées, baisse du score de sécurité, dérive des protections relevée par le monitoring, indisponibilités, certificats, quotas et abonnement.">
         <button className="btn ghost" onClick={readAll}>Tout marquer comme lu</button>
       </PageHead>
       <Err msg={error || act.error} />

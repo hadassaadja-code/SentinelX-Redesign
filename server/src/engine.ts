@@ -106,7 +106,7 @@ export async function runScan(scanId: string): Promise<void> {
           const counts: any = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 }
           col.findings.forEach((x) => counts[x.severity]++)
           const penalty = col.findings.reduce((a, x) => a + SEV_WEIGHT[x.severity], 0)
-          summary.security = { counts, total: col.findings.length, score: Math.max(0, 100 - penalty), info: col.info, activeSkipped: !!col.info.activeSkipped }
+          summary.security = { counts, total: col.findings.length, score: Math.max(0, 100 - penalty), info: col.info, activeSkipped: !!col.info.activeSkipped, inconclusive: col.info.inconclusive ?? 0 }
           scores.push(summary.security.score)
         }
       }
@@ -145,6 +145,7 @@ export async function runScan(scanId: string): Promise<void> {
       const byFp = new Map<string, any>()
       for (const p of previous) if (!byFp.has(p.fingerprint)) byFp.set(p.fingerprint, p)
       let regressions = 0
+      summary.newHigh = all.findings.filter((x) => (x.severity === 'CRITICAL' || x.severity === 'HIGH') && !byFp.has(`${x.title}|${x.resource}`)).map((x) => x.title)
       await prisma.finding.createMany({
         data: all.findings.map((x) => {
           const fp = `${x.title}|${x.resource}`
@@ -178,6 +179,16 @@ export async function runScan(scanId: string): Promise<void> {
     if (status === 'DONE') {
       await alert(orgId, { type: critical ? 'CRITICAL_FINDING' : 'SCAN_DONE', title: critical ? `Vulnérabilité critique détectée sur ${app.name}` : `Audit terminé : ${app.name}`, body: critical ? `${critical} vulnérabilité(s) critique(s) — score ${score ?? '-'}/100` : `Score global ${score ?? '-'}/100. Le rapport est disponible.`, link: `/app/scans/${scanId}`, important: critical > 0, mail: (to) => templates.scanDone(to, app.name, score, scanId, critical) })
       if (summary.regressions) await alert(orgId, { type: 'REGRESSION', title: `Régression détectée sur ${app.name}`, body: `${summary.regressions} constat(s) corrigé(s) sont réapparus.`, link: `/app/scans/${scanId}` })
+      // Surveillance renforcée : nouvelles vulnérabilités élevées et baisse du score de sécurité par rapport à l'audit précédent
+      const newHigh: string[] = summary.newHigh ?? []
+      if (!critical && newHigh.length) await alert(orgId, { type: 'HIGH_FINDING', title: `Nouvelle(s) vulnérabilité(s) élevée(s) sur ${app.name}`, body: newHigh.slice(0, 3).join(' · ') + (newHigh.length > 3 ? ` (+${newHigh.length - 3})` : ''), link: `/app/scans/${scanId}`, important: true })
+      if (summary.security?.score != null) {
+        const prevScan = await prisma.scan.findFirst({ where: { applicationId: app.id, status: 'DONE', id: { not: scanId }, profile: { not: 'LOAD' } }, orderBy: { createdAt: 'desc' }, select: { summary: true } })
+        const prevScore = prevScan ? safeJson(prevScan.summary, {})?.security?.score : null
+        summary.security.previousScore = prevScore ?? null
+        if (prevScore != null && summary.security.score <= prevScore - 10) await alert(orgId, { type: 'SECURITY_DROP', title: `Score de sécurité en baisse : ${app.name}`, body: `${prevScore} → ${summary.security.score}/100 depuis l'audit précédent.`, link: `/app/scans/${scanId}`, important: true })
+        if (prevScore != null) await prisma.scan.update({ where: { id: scanId }, data: { summary: JSON.stringify(summary) } })
+      }
     } else if (status === 'FAILED') {
       await alert(orgId, { type: 'SCAN_FAILED', title: `Audit en échec : ${app.name}`, body: "La cible n'a pas pu être analysée.", link: `/app/scans/${scanId}` })
     }

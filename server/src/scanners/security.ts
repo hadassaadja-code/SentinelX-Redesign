@@ -11,13 +11,14 @@ const MARK = 'sxprobe7731'
 
 function tlsProbe(host: string, port: number, opts: { minVersion?: any; maxVersion?: any } = {}): Promise<any> {
   return new Promise((resolve, reject) => {
-    const s = tls.connect({ host, port, servername: net.isIP(host) ? undefined : host, rejectUnauthorized: false, lookup: guardedLookup as any, timeout: 8000, ...opts }, () => {
+    const s = tls.connect({ host, port, servername: net.isIP(host) ? undefined : host, rejectUnauthorized: false, lookup: guardedLookup as any, timeout: 8000, ALPNProtocols: ['h2', 'http/1.1'], ...opts }, () => {
       const c: any = s.getPeerCertificate(true)
       const cipher = s.getCipher()
       const out = {
         authorized: s.authorized, error: s.authorizationError ? String(s.authorizationError) : null, protocol: s.getProtocol(), cipher: cipher?.name,
         validTo: c?.valid_to, validFrom: c?.valid_from, subject: c?.subject?.CN, issuer: c?.issuer?.O ?? c?.issuer?.CN, altNames: c?.subjectaltname, bits: c?.bits, curve: c?.asn1Curve ?? c?.nistCurve ?? null,
         selfSigned: c && c.issuer && c.subject && JSON.stringify(c.issuer) === JSON.stringify(c.subject),
+        alpn: s.alpnProtocol || null,
       }
       s.end()
       resolve(out)
@@ -92,6 +93,13 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
   const add = (severity: Severity, title: string, description: string, resource: string, evidence: string, recommendation: string, category: string, cwe = '', owasp = '') =>
     col.add({ severity, title, description, resource, evidence: cut(evidence, 600), recommendation, category, cwe, owasp })
   const get = (url: string, o: any = {}) => safeRequest(url, { scope: ctx.scope, ...o })
+  // Contrôles de lecture seule : une seconde tentative en cas d'échec réseau, puis décompte comme « non concluant » (affiché dans la synthèse)
+  col.info.inconclusive = 0
+  const probe = async (url: string, o: any = {}) => {
+    try { return await get(url, o) } catch (e1) {
+      try { return await get(url, o) } catch (e2) { col.info.inconclusive++; throw e2 }
+    }
+  }
 
   await ctx.progress(5, 'Sécurité : connexion à la cible')
   const page = await get(app.url)
@@ -126,6 +134,14 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
       if (t.bits && !t.curve && t.bits < 2048) add('MEDIUM', 'Clé RSA du certificat trop courte', `La clé publique RSA fait ${t.bits} bits.`, u.host, `bits : ${t.bits}`, 'Utiliser une clé RSA de 2048 bits minimum ou une clé ECDSA P-256.', 'TLS', 'CWE-326', 'A02:2021')
       if (t.protocol === 'TLSv1' || t.protocol === 'TLSv1.1') add('MEDIUM', 'Protocole TLS obsolète négocié', 'Le serveur négocie une version de TLS dépréciée.', u.host, `Protocole négocié : ${t.protocol}`, "Désactiver TLS 1.0 et 1.1, n'autoriser que TLS 1.2 et 1.3.", 'TLS', 'CWE-326', 'A02:2021')
       if (t.cipher && /RC4|DES|NULL|EXPORT|MD5/i.test(t.cipher)) add('HIGH', 'Suite de chiffrement faible', 'La suite négociée est considérée comme cassée ou obsolète.', u.host, `Cipher : ${t.cipher}`, 'Restreindre les suites aux algorithmes modernes (AES-GCM, ChaCha20).', 'TLS', 'CWE-327', 'A02:2021')
+      // Prise en charge de TLS 1.3 : simple négociation limitée à cette version
+      try {
+        const modern = await tlsProbe(u.hostname, port, { minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3' })
+        col.info.tls.tls13 = modern.protocol === 'TLSv1.3'
+      } catch {
+        col.info.tls.tls13 = false
+      }
+      if (col.info.tls.tls13 === false) add('LOW', 'TLS 1.3 non pris en charge', 'Le serveur ne négocie pas TLS 1.3, qui supprime les suites obsolètes et accélère la connexion.', u.host, `Négociation en TLS 1.3 refusée ; version négociée par défaut : ${t.protocol}`, 'Activer TLS 1.3 sur le serveur ou le répartiteur de charge (en conservant TLS 1.2).', 'TLS', 'CWE-326', 'A02:2021')
       // Le serveur accepte-t-il encore TLS 1.0/1.1 ? (tentative volontairement limitée aux anciennes versions)
       try {
         const old = await tlsProbe(u.hostname, port, { minVersion: 'TLSv1', maxVersion: 'TLSv1.1' })
@@ -139,6 +155,7 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
     else {
       const age = Number(/max-age=(\d+)/i.exec(hsts)?.[1] ?? 0)
       if (age < 15552000) add('LOW', 'HSTS avec durée trop courte', 'La durée max-age est inférieure à 180 jours.', page.url, `Strict-Transport-Security: ${hsts}`, 'Porter max-age à 31536000 (1 an) au minimum.', 'HEADERS', 'CWE-319', 'A05:2021')
+      if (age >= 31536000 && /includeSubDomains/i.test(hsts) && !/preload/i.test(hsts)) add('INFO', 'HSTS sans directive preload', 'Le site remplit les conditions de la liste de préchargement HSTS des navigateurs mais ne la demande pas : la première visite reste exposée à une rétrogradation.', page.url, `Strict-Transport-Security: ${hsts}`, 'Ajouter la directive preload et inscrire le domaine sur hstspreload.org.', 'HEADERS', 'CWE-319', 'A05:2021')
       if (!/includeSubDomains/i.test(hsts)) add('INFO', 'HSTS sans includeSubDomains', 'Les sous-domaines ne bénéficient pas de la protection HSTS.', page.url, `Strict-Transport-Security: ${hsts}`, 'Ajouter includeSubDomains si tous les sous-domaines sont en HTTPS.', 'HEADERS', '', 'A05:2021')
     }
     const mixed = html.match(/<(script|img|iframe|link|video|audio|source)\b[^>]*(?:src|href)\s*=\s*["']http:\/\/[^"']+["'][^>]*>/i)
@@ -173,6 +190,11 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
   if (comments.length) add('INFO', 'Commentaires HTML sensibles', 'Des commentaires contiennent des mots-clés révélateurs (TODO, password, debug…).', page.url, comments.slice(0, 3).map((c) => cut(c.trim(), 120)).join(' | '), 'Retirer les commentaires de développement du code livré en production.', 'DISCLOSURE', 'CWE-615', 'A05:2021')
   const emails = new Set([...html.matchAll(/[\w.+-]+@[\w-]+\.[\w.-]+/g)].map((m) => m[0]).filter((e) => !/\.(png|jpg|svg|js|css)$/i.test(e)))
   if (emails.size > 3) add('INFO', 'Adresses e-mail exposées en clair', `${emails.size} adresses e-mail figurent dans la page (collecte par des robots).`, page.url, [...emails].slice(0, 5).join(', '), 'Obfusquer ou protéger les adresses si elles ne doivent pas être collectées.', 'DISCLOSURE', 'CWE-200', '')
+
+  // ===== Authentification HTTP (WWW-Authenticate) =====
+  const wwwAuth = h.get('www-authenticate')
+  if (wwwAuth && /^basic/i.test(wwwAuth) && !https) add('HIGH', 'Authentification HTTP Basic sans chiffrement', 'Le serveur demande des identifiants HTTP Basic sur une connexion non chiffrée : ils circulent en clair (base64).', page.url, `WWW-Authenticate: ${cut(wwwAuth, 120)}`, 'Servir la ressource en HTTPS et préférer une authentification applicative avec jetons.', 'AUTH', 'CWE-319', 'A02:2021')
+  else if (wwwAuth) add('INFO', 'Authentification HTTP demandée par le serveur', 'La page principale est protégée par une authentification HTTP : vérifier la politique de mots de passe et la limitation des tentatives côté serveur.', page.url, `WWW-Authenticate: ${cut(wwwAuth, 120)}`, 'Conserver HTTPS, limiter les tentatives et journaliser les échecs.', 'AUTH', 'CWE-287', 'A07:2021')
 
   // ===== Cookies =====
   for (const c of cookiesHdr.slice(0, 10)) {
@@ -215,12 +237,57 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
   const blank = [...html.matchAll(/<a\b[^>]*target\s*=\s*["']?_blank[^>]*>/gi)].filter((m) => !/rel\s*=\s*["'][^"']*(noopener|noreferrer)/i.test(m[0]))
   if (blank.length) add('INFO', 'Liens target=_blank sans rel=noopener', `${blank.length} lien(s) ouvrent un nouvel onglet sans rel="noopener" : la page cible pourrait manipuler l'onglet d'origine (anciens navigateurs).`, page.url, cut(blank[0][0], 160), 'Ajouter rel="noopener noreferrer" sur les liens externes.', 'CONTENT', 'CWE-1022', '')
 
+  // ===== Recensement de la surface d'attaque (inventaire passif) =====
+  {
+    const sameHostPaths = new Set<string>(), externalHosts = new Set<string>(), entryPoints = new Set<string>(), sso = new Set<string>()
+    let params = 0
+    for (const m of html.matchAll(/(?:href|action)\s*=\s*["']([^"'#\s]+)["']/gi)) {
+      try {
+        const l = new URL(m[1], page.url)
+        if (!/^https?:$/.test(l.protocol)) continue
+        if (l.origin === u.origin) {
+          if (sameHostPaths.size < 60) sameHostPaths.add(l.pathname)
+          params += [...l.searchParams.keys()].length
+          if (/(login|signin|sign-in|connexion|auth|logout|register|inscription|signup|account|compte|admin|dashboard|password|reset|api\/)/i.test(l.pathname)) entryPoints.add(l.pathname)
+        } else externalHosts.add(l.host)
+        if (/oauth|openid|saml|\/auth\/(google|github|microsoft|facebook|apple)|accounts\.google\.com|login\.microsoftonline\.com|github\.com\/login/i.test(l.href)) sso.add(l.host)
+      } catch {}
+    }
+    const formList = forms.slice(0, 20).map((form) => {
+      const tag = form.match(/<form\b[^>]*>/i)?.[0] ?? ''
+      return { method: (/method\s*=\s*["']?(\w+)/i.exec(tag)?.[1] ?? 'GET').toUpperCase(), action: /action\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? '', password: /type\s*=\s*["']?password/i.test(form), file: /type\s*=\s*["']?file/i.test(form), fields: (form.match(/<(input|select|textarea)\b/gi) ?? []).length }
+    })
+    const scriptHosts = new Set<string>(), iframeHosts = new Set<string>()
+    for (const m of html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi)) { try { const l = new URL(m[1], page.url); if (l.origin !== u.origin) scriptHosts.add(l.host) } catch {} }
+    for (const m of html.matchAll(/<iframe\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi)) { try { const l = new URL(m[1], page.url); if (l.origin !== u.origin) iframeHosts.add(l.host) } catch {} }
+    const tech = new Set<string>()
+    if (server) tech.add(server.split(' ')[0])
+    for (const name of ['x-powered-by', 'x-aspnet-version', 'x-generator']) { const v = h.get(name); if (v) tech.add(v) }
+    const gen = /<meta[^>]*name\s*=\s*["']generator["'][^>]*content\s*=\s*["']([^"']+)["']/i.exec(html)?.[1]
+    if (gen) tech.add(gen)
+    const hints: Array<[RegExp, string]> = [[/wp-content|wp-includes/i, 'WordPress'], [/\/_next\//, 'Next.js'], [/\/_nuxt\//, 'Nuxt'], [/drupal/i, 'Drupal'], [/joomla/i, 'Joomla'], [/shopify/i, 'Shopify'], [/wix\.com/i, 'Wix'], [/laravel_session/i, 'Laravel'], [/csrftoken/i, 'Django'], [/JSESSIONID/i, 'Java'], [/ASP\.NET_SessionId|__RequestVerificationToken/i, 'ASP.NET'], [/PHPSESSID/i, 'PHP'], [/__VIEWSTATE/i, 'ASP.NET WebForms'], [/data-reactroot|__NEXT_DATA__/i, 'React'], [/ng-version/i, 'Angular']]
+    const hay = html + '\n' + cookiesHdr.join('\n')
+    for (const [re, name] of hints) if (re.test(hay)) tech.add(name)
+    const cookieList = cookiesHdr.slice(0, 15).map((c) => { const name = c.split('=')[0].trim(); return { name, secure: /;\s*secure/i.test(c), httpOnly: /;\s*httponly/i.test(c), sameSite: (/;\s*samesite=([a-z]+)/i.exec(c)?.[1] ?? '').toLowerCase() || null, session: /sess|sid|token|auth|jwt|remember/i.test(name) } })
+    const hstsHdr = h.get('strict-transport-security')
+    col.info.surface = {
+      finalUrl: page.url, status: page.status, https,
+      paths: [...sameHostPaths].sort(), pathCount: sameHostPaths.size, params, externalHosts: [...externalHosts].slice(0, 30),
+      forms: formList, loginForms: formList.filter((f) => f.password).length, uploadForms: formList.filter((f) => f.file).length,
+      scriptHosts: [...scriptHosts], iframeHosts: [...iframeHosts], technologies: [...tech],
+      cookies: cookieList,
+      auth: { loginForm: formList.some((f) => f.password), wwwAuthenticate: wwwAuth ? wwwAuth.split(' ')[0] : null, sso: [...sso], entryPoints: [...entryPoints].sort().slice(0, 20) },
+      headers: { csp: !!csp, xfo: !!h.get('x-frame-options'), xcto: !!h.get('x-content-type-options'), referrer: !!h.get('referrer-policy'), permissions: !!h.get('permissions-policy') },
+      hsts: hstsHdr ? { present: true, maxAge: Number(/max-age=(\d+)/i.exec(hstsHdr)?.[1] ?? 0), includeSubDomains: /includeSubDomains/i.test(hstsHdr), preload: /preload/i.test(hstsHdr) } : { present: false },
+    }
+  }
+
   // ===== Fichiers et chemins sensibles (lecture seule) =====
   await ctx.progress(34, 'Sécurité : fichiers exposés')
   for (const sf of SENSITIVE_FILES) {
     if (await ctx.cancelled()) return
     try {
-      const r = await get(`${base}${sf.path}`, { maxBytes: 20000 })
+      const r = await probe(`${base}${sf.path}`, { maxBytes: 20000 })
       if (r.status === 200 && sf.test(r)) {
         const keys = sf.path === '/.env' ? ` — clés présentes (valeurs masquées) : ${[...r.body.matchAll(/^([A-Z][A-Z0-9_]*)\s*=/gm)].map((m) => m[1]).slice(0, 8).join(', ')}` : ''
         add(sf.sev, sf.title, sf.desc, `${base}${sf.path}`, `HTTP 200${keys || ` — début : ${cut(r.body.replace(/\s+/g, ' ').trim(), 100)}`}`, "Retirer le fichier de la racine web et bloquer son accès au niveau du serveur ; renouveler les secrets éventuellement exposés.", 'EXPOSURE', sf.cwe, 'A05:2021')
@@ -230,20 +297,20 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
   // Listage de répertoires
   for (const dir of ['/images/', '/uploads/', '/assets/', '/static/', '/backup/']) {
     try {
-      const r = await get(`${base}${dir}`, { maxBytes: 20000 })
+      const r = await probe(`${base}${dir}`, { maxBytes: 20000 })
       if (r.status === 200 && /<title>Index of|Directory listing for|<h1>Index of/i.test(r.body)) add('MEDIUM', `Listage de répertoire activé (${dir})`, 'Le serveur affiche le contenu du dossier : fichiers non référencés accessibles.', `${base}${dir}`, `HTTP 200 — page « Index of » détectée`, 'Désactiver l\'indexation des répertoires (Options -Indexes, autoindex off).', 'EXPOSURE', 'CWE-548', 'A05:2021')
     } catch {}
   }
   // robots.txt : chemins révélateurs
   try {
-    const r = await get(`${base}/robots.txt`, { maxBytes: 20000 })
+    const r = await probe(`${base}/robots.txt`, { maxBytes: 20000 })
     if (r.status === 200 && !isHtml(r)) {
       const dis = [...r.body.matchAll(/^Disallow:\s*(\S+)/gim)].map((m) => m[1]).filter((p) => /(admin|backup|private|secret|config|db|sql|old|tmp|test|staging|internal)/i.test(p))
       if (dis.length) add('INFO', 'robots.txt révèle des chemins sensibles', 'Le fichier robots.txt liste des chemins qui attirent l\'attention (administration, sauvegardes…).', `${base}/robots.txt`, dis.slice(0, 8).join(', '), 'Ne pas s\'appuyer sur robots.txt pour masquer des ressources ; protéger ces chemins par authentification.', 'DISCLOSURE', 'CWE-200', '')
     }
   } catch {}
   try {
-    const r = await get(`${base}/.well-known/security.txt`, { maxBytes: 5000 })
+    const r = await probe(`${base}/.well-known/security.txt`, { maxBytes: 5000 })
     col.info.securityTxt = r.status === 200 && /Contact:/i.test(r.body)
     if (!col.info.securityTxt) add('INFO', 'Fichier security.txt absent', 'Aucun point de contact sécurité publié (RFC 9116).', `${base}/.well-known/security.txt`, `HTTP ${r.status}`, 'Publier /.well-known/security.txt avec un contact pour les signalements de vulnérabilités.', 'GOVERNANCE', '', '')
   } catch {}
@@ -251,7 +318,7 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
   // ===== Erreurs trop détaillées =====
   await ctx.progress(42, 'Sécurité : gestion des erreurs')
   try {
-    const r = await get(`${base}/sx-${MARK}-inexistant`, { maxBytes: 100000 })
+    const r = await probe(`${base}/sx-${MARK}-inexistant`, { maxBytes: 100000 })
     const trace = STACK_TRACES.find((re) => re.test(r.body))
     if (trace) add('MEDIUM', 'Page d\'erreur avec trace technique', 'Une ressource inexistante renvoie une trace de pile ou des détails internes.', `${base}/sx-${MARK}-inexistant`, `HTTP ${r.status} — extrait : ${cut(r.body.match(trace)?.[0] ?? '', 160)}`, 'Afficher une page d\'erreur générique en production et journaliser les détails côté serveur.', 'DISCLOSURE', 'CWE-209', 'A05:2021')
     if (r.status === 200 && !isHtml(r) === false && /404|not found|introuvable/i.test(r.body) === false) col.info.soft404 = true

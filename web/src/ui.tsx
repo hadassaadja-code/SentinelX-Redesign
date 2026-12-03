@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, ROLE_FR, SEV_FR } from './api'
 import { FooterLight } from './Footer'
+import { PageTransition } from './motion'
 
 // ---------- Icônes (traits, 24x24) ----------
 const PATHS: Record<string, string> = {
@@ -177,7 +178,7 @@ export function useTheme(): [string, () => void, (t: string) => void] {
 export const Err = ({ msg }: { msg?: string }) => (msg ? <div className="err" role="alert"><Icon name="alert" /><span>{msg}</span></div> : null)
 export const Ok = ({ msg }: { msg?: string }) => (msg ? <div className="note ok" role="status"><Icon name="check" /><span>{msg}</span></div> : null)
 export const Sev = ({ s }: { s: string }) => <span className={`badge sev ${s}`}>{SEV_FR[s] ?? s}</span>
-export const Empty = ({ children, icon = 'inbox' }: { children: React.ReactNode; icon?: string }) => <div className="empty"><Icon name={icon} /><div>{children}</div></div>
+export const Empty = ({ children, icon = 'inbox', action }: { children: React.ReactNode; icon?: string; action?: React.ReactNode }) => <div className="empty"><Icon name={icon} /><div>{children}</div>{action && <div className="empty-action">{action}</div>}</div>
 export const Loading = ({ label = 'Chargement…' }: { label?: string }) => <div className="empty" role="status"><span className="spin" />{label}</div>
 /** Squelette de chargement : lignes, cartes ou tableau. */
 export function Skeleton({ kind = 'lines', n = 4 }: { kind?: 'lines' | 'cards' | 'table'; n?: number }) {
@@ -263,13 +264,21 @@ export function Shell() {
   const [verifyLinks, setVerifyLinks] = useState<any>(null)
   const toast = useToast()
   const mainRef = useRef<HTMLElement>(null)
+  const [scrolled, setScrolled] = useState(false)
   useEffect(() => { setOpen(false); window.scrollTo({ top: 0 }) }, [loc.pathname])
+  useEffect(() => {
+    let raf = 0
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; setScrolled(window.scrollY > 24) }) }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => { window.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf) }
+  }, [])
   if (loading) return <div className="main" style={{ margin: '0 auto' }}><Skeleton kind="cards" n={5} /><div style={{ height: 18 }} /><Skeleton /></div>
   if (!me) return <Navigate to="/login" replace />
   if (me.mfaRequired) return <Navigate to="/app/settings?mfa=required" replace />
   if (!me.org) return <Navigate to="/no-organization" replace />
   const item = (it: any) => (
-    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => 'nav' + (isActive ? ' active' : '')} title={it.label}>
+    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => 'nav' + (isActive ? ' active' : '')} data-tip={it.label}>
       <Icon name={it.icon} />
       <span className="lbl">{it.label}</span>
       {it.badge && me.unread > 0 && <span className="pill">{me.unread}</span>}
@@ -324,7 +333,7 @@ export function Shell() {
         </div>
       </aside>
       <div style={{ minWidth: 0 }}>
-        <header className="topbar">
+        <header className={'topbar' + (scrolled ? ' scrolled' : '')}>
           <button className="iconbtn menu" onClick={() => setOpen(true)} aria-label="Ouvrir le menu"><Icon name="menu" /></button>
           <Brand to="/app" />
           <div className="topbar-title">{section}<small>{me.org.name}</small></div>
@@ -340,16 +349,16 @@ export function Shell() {
         </header>
         <main className="main" ref={mainRef}>
           {!me.user.emailVerified && (
-            <div className="note warn">
+            <div className="note warn slim">
               <div className="row between">
-                <span>Votre adresse e-mail n'est pas encore confirmée.</span>
-                <button className="btn sm" onClick={async () => { const r = await api('/auth/verify-email/send', { method: 'POST' }); setVerifyLinks(r.devLinks ?? null); if (!r.devLinks) toast.success('E-mail de confirmation envoyé.') }}>Renvoyer le lien</button>
+                <span className="row" style={{ gap: 8 }}><Icon name="mail" /><span>Adresse e-mail non confirmée : certaines notifications ne seront pas envoyées.</span></span>
+                <button className="btn sm ghost" onClick={async () => { const r = await api('/auth/verify-email/send', { method: 'POST' }); setVerifyLinks(r.devLinks ?? null); if (!r.devLinks) toast.success('E-mail de confirmation envoyé.') }}>Renvoyer le lien</button>
               </div>
               {verifyLinks && <div style={{ marginTop: 8 }}><DevLinks links={verifyLinks} /></div>}
             </div>
           )}
           {me.org.status === 'SUSPENDED' && <Err msg="Cette organisation est suspendue." />}
-          <Outlet />
+          <PageTransition><Outlet /></PageTransition>
           <FooterLight />
         </main>
       </div>

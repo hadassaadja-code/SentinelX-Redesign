@@ -37,6 +37,9 @@ export const config = {
   allowPrivateTargets: bool('ALLOW_PRIVATE_TARGETS', false) && env('NODE_ENV') !== 'production',
   registrationsOpen: bool('REGISTRATIONS_OPEN', true),
   requireEmailVerification: bool('REQUIRE_EMAIL_VERIFICATION', false),
+  /** Vérification de propriété du domaine (DNS / fichier / meta) exigée pour les contrôles actifs et tests de charge en production.
+   *  Contournée pendant le développement ; activée d'office en production (ou via REQUIRE_DOMAIN_VERIFICATION=true). */
+  requireDomainVerification: bool('REQUIRE_DOMAIN_VERIFICATION', env('NODE_ENV') === 'production'),
   superAdminEmails: env('SUPERADMIN_EMAILS').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   /** File de tâches : BullMQ si REDIS_URL est défini, sinon exécution dans le processus */
   redisUrl: env('REDIS_URL'),

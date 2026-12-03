@@ -17,13 +17,34 @@ function certExpiry(host: string, port: number): Promise<Date | null> {
   })
 }
 
+/** Posture de sécurité relevée à chaque vérification : protections présentes sur la réponse principale (lecture seule). */
+export const POSTURE_FR: Record<string, string> = { https: 'HTTPS', hsts: 'HSTS', csp: 'Content-Security-Policy', frame: 'protection anti-clickjacking', nosniff: 'X-Content-Type-Options', referrer: 'Referrer-Policy', cookies: 'attributs de cookie sûrs' }
+export function computePosture(headers: Headers, finalUrl: string): Record<string, boolean> {
+  const h = (n: string) => headers.get(n)
+  const csp = h('content-security-policy') ?? ''
+  const cookies: string[] = (headers as any).getSetCookie?.() ?? []
+  return {
+    https: finalUrl.startsWith('https:'),
+    hsts: !!h('strict-transport-security'),
+    csp: !!csp,
+    frame: !!h('x-frame-options') || /frame-ancestors/i.test(csp),
+    nosniff: !!h('x-content-type-options'),
+    referrer: !!h('referrer-policy'),
+    cookies: cookies.length === 0 || cookies.every((c) => /;\s*httponly/i.test(c) && (/;\s*secure/i.test(c) || !finalUrl.startsWith('https:'))),
+  }
+}
+/** Protections présentes au relevé précédent et absentes maintenant. */
+export const postureDrift = (prev: Record<string, boolean> | null, cur: Record<string, boolean>) => (prev ? Object.keys(cur).filter((k) => prev[k] === true && cur[k] === false) : [])
+
 /** Vérifie une application : disponibilité, code HTTP, mot-clé, temps de réponse ; gère incidents et alertes avec regroupement. */
 export async function checkApplication(app: any, manual = false) {
   return asTenant(app.orgId, async () => {
     let up = false, code: number | null = null, ms: number | null = null, reason = '', kind = 'DOWN'
+    let posture: Record<string, boolean> | null = null
     try {
       const r = await safeRequest(app.url, { readBody: !!app.monitorKeyword, maxBytes: 500_000 })
       code = r.status
+      if (r.status < 500) posture = computePosture(r.headers, r.url)
       ms = Math.round(r.total)
       up = app.monitorExpectStatus ? r.status === app.monitorExpectStatus : r.status < 500
       if (!up) reason = `HTTP ${r.status}${app.monitorExpectStatus ? ` (attendu ${app.monitorExpectStatus})` : ''}`
@@ -35,9 +56,27 @@ export async function checkApplication(app: any, manual = false) {
     const inMaintenance = app.maintenanceUntil && app.maintenanceUntil > new Date()
     const fails = up ? 0 : app.consecutiveFails + 1
     await prisma.monitorCheck.create({ data: { orgId: app.orgId, applicationId: app.id, up, httpCode: code, responseMs: ms, error: reason.slice(0, 200) } })
-    await prisma.application.update({ where: { id: app.id }, data: { lastStatus: up ? 'UP' : 'DOWN', lastHttpCode: code, lastResponseMs: ms, lastCheckedAt: new Date(), consecutiveFails: fails } })
+    await prisma.application.update({ where: { id: app.id }, data: { lastStatus: up ? 'UP' : 'DOWN', lastHttpCode: code, lastResponseMs: ms, lastCheckedAt: new Date(), consecutiveFails: fails, ...(posture ? { lastPosture: JSON.stringify(posture) } : {}) } })
     await recordUsage(app.orgId, 'checks')
-    const open = await prisma.incident.findFirst({ where: { applicationId: app.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } })
+    // Dérive de sécurité : une protection relevée précédemment a disparu (HTTPS, HSTS, CSP, anti-clickjacking, cookies…)
+    if (posture) {
+      let prev: Record<string, boolean> | null = null
+      try { prev = app.lastPosture ? JSON.parse(app.lastPosture) : null } catch {}
+      const lost = postureDrift(prev, posture)
+      const openSec = await prisma.incident.findFirst({ where: { applicationId: app.id, kind: 'SECURITY', status: { in: ['OPEN', 'ACKNOWLEDGED'] } } })
+      if (lost.length) {
+        const what = lost.map((k) => POSTURE_FR[k] ?? k).join(', ')
+        if (openSec) await prisma.incident.update({ where: { id: openSec.id }, data: { occurrences: { increment: 1 }, lastSeenAt: new Date() } })
+        else if (!inMaintenance) {
+          await prisma.incident.create({ data: { orgId: app.orgId, applicationId: app.id, kind: 'SECURITY', title: `${app.name} : protection disparue (${what})`.slice(0, 200) } })
+          await alert(app.orgId, { type: 'SECURITY_DRIFT', title: `Dérive de sécurité : ${app.name}`, body: `Protection(s) disparue(s) depuis le dernier relevé : ${what}. Vérifiez la configuration du serveur ou du CDN.`, link: '/app/monitoring', important: true })
+        }
+      } else if (openSec && prev && Object.keys(posture).every((k) => posture![k] || !prev![k])) {
+        await prisma.incident.update({ where: { id: openSec.id }, data: { status: 'RESOLVED', resolvedAt: new Date() } })
+        await alert(app.orgId, { type: 'INCIDENT_RESOLVED', title: `Posture de sécurité rétablie : ${app.name}`, body: 'Les protections relevées précédemment sont de nouveau présentes.', link: '/app/monitoring' })
+      }
+    }
+    const open = await prisma.incident.findFirst({ where: { applicationId: app.id, kind: { not: 'SECURITY' }, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } })
     if (!up) {
       // Regroupement : un seul incident ouvert par application ; création seulement après N échecs consécutifs (anti-faux positifs)
       if (open) await prisma.incident.update({ where: { id: open.id }, data: { occurrences: { increment: 1 }, lastSeenAt: new Date() } })

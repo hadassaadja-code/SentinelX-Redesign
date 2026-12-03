@@ -157,6 +157,7 @@ model Application {
   consecutiveFails     Int            @default(0)
   maintenanceUntil     DateTime?      // fenêtre de maintenance : pas d'alerte
   sslDaysWarn          Int            @default(30)
+  lastPosture          String         @default("") // dernier relevé de posture (HTTPS, HSTS, CSP, anti-clickjacking…) relevé par le monitoring, JSON
   lastStatus           String         @default("UNKNOWN") // UP | DOWN | UNKNOWN
   lastHttpCode         Int?
   lastResponseMs       Int?

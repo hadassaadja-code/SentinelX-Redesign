@@ -134,7 +134,7 @@ export default async function authRoutes(app: any) {
       org: ctx.org ? { id: ctx.org.id, name: ctx.org.name, plan: ctx.org.plan, status: ctx.org.status, require2fa: ctx.org.require2fa, subscriptionStatus: ctx.org.subscriptionStatus, currentPeriodEnd: ctx.org.currentPeriodEnd } : null,
       role: ctx.role, plan: ctx.plan, usage: u, unread, permissions: permissionsOf(ctx.role),
       memberships: ctx.memberships.map((m: any) => ({ orgId: m.orgId, name: m.org.name, role: m.role, current: m.orgId === ctx.orgId })),
-      features: { billing: billingMode(), mail: mailEnabled, devLinks: config.mail.exposeLinks, browsers, requireEmailVerification: config.requireEmailVerification },
+      features: { billing: billingMode(), mail: mailEnabled, devLinks: config.mail.exposeLinks, browsers, requireEmailVerification: config.requireEmailVerification, requireDomainVerification: config.requireDomainVerification },
     }
   })
 

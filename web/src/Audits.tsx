@@ -99,7 +99,7 @@ export function Scans() {
         {!scans.data ? <Skeleton kind="table" n={5} /> : scans.data.length === 0 ? <Empty icon="radar">Aucun audit pour l'instant.</Empty> : (
           <div className="tablewrap">
             <table>
-              <thead><tr><th>Application</th><th>Modules</th><th>État</th><th>Score</th><th>Constats</th><th>Date</th><th></th></tr></thead>
+              <thead><tr><th>Application</th><th>Modules</th><th>État</th><th title="Moyenne des scores QA, sécurité, API et performance">Score global</th><th>Sécurité</th><th>Perf.</th><th>Constats</th><th>Date</th><th></th></tr></thead>
               <tbody>
                 {scans.data.map((s) => (
                   <tr key={s.id}>
@@ -107,6 +107,8 @@ export function Scans() {
                     <td>{s.modules.split(',').map((m: string) => <span key={m} className="badge" style={{ marginRight: 4 }}>{MODULE_FR[m]}</span>)}</td>
                     <td style={{ minWidth: 150 }}><ScanBadge s={s.status} />{active(s) && <div style={{ marginTop: 6 }}><Progress value={s.progress} /><div className="muted small">{s.stage}</div></div>}</td>
                     <td><b>{s.score ?? '—'}</b></td>
+                    <td>{s.summary?.security?.score != null ? <b title={s.summary.security.previousScore != null ? `Audit précédent : ${s.summary.security.previousScore}` : undefined}>{s.summary.security.score}{s.summary.security.previousScore != null && s.summary.security.previousScore !== s.summary.security.score && <span className={'small ' + (s.summary.security.score < s.summary.security.previousScore ? 'trend-down' : 'trend-up')}> {s.summary.security.score < s.summary.security.previousScore ? '▼' : '▲'}</span>}</b> : <span className="muted">—</span>}</td>
+                    <td>{s.summary?.performance?.score != null ? <span className={s.summary.performance.score < 50 ? 'trend-down' : ''}>{s.summary.performance.score}</span> : <span className="muted">—</span>}</td>
                     <td>{(s.summary?.security?.total ?? 0) + (s.summary?.api?.total ?? 0) || (s.status === 'DONE' ? 0 : '—')}</td>
                     <td className="muted small">{fmt(s.createdAt)}</td>
                     <td><div className="row"><Link to={`/app/scans/${s.id}`}>Détail</Link>{active(s) && can.has('scan.cancel') && <button className="btn ghost sm" onClick={() => act.run(() => api(`/scans/${s.id}/cancel`, { method: 'POST' }), { success: 'Annulation demandée.' }).then(() => scans.reload())}>Annuler</button>}</div></td>
@@ -245,6 +247,10 @@ export function ScanDetail() {
               {sum.performance && <div>Performance : {sum.performance.error ? <span className="muted">module en échec ({sum.performance.error})</span> : <>score <b>{sum.performance.score}/100</b>, temps moyen {sum.performance.avg} ms, P95 {sum.performance.p95} ms{sum.performance.vitals?.lcp ? `, LCP ${Math.round(sum.performance.vitals.lcp)} ms` : ''}{sum.performance.vitals?.cls != null ? `, CLS ${sum.performance.vitals.cls}` : ''}</>}</div>}
               {sum.load && <div>Charge : {sum.load.vus} utilisateurs virtuels pendant {sum.load.seconds} s{sum.load.aborted && <span className="muted"> · {sum.load.aborted}</span>}</div>}
               {sum.regressions > 0 && <div className="err" style={{ marginTop: 8 }}>{sum.regressions} régression(s) : des constats corrigés sont réapparus.</div>}
+              {sum.newHigh?.length > 0 && <div className="err" style={{ marginTop: 8 }}>Nouvelle(s) vulnérabilité(s) élevée(s) ou critique(s) : {sum.newHigh.join(' · ')}</div>}
+              {sum.security?.previousScore != null && sum.security.score <= sum.security.previousScore - 10 && <div className="err" style={{ marginTop: 8 }}>Score de sécurité en baisse : {sum.security.previousScore} → {sum.security.score}/100 depuis l'audit précédent.</div>}
+              {sum.security?.inconclusive > 0 && <div className="note warn" style={{ marginTop: 8, marginBottom: 0 }}>{sum.security.inconclusive} contrôle(s) de sécurité non concluant(s) : la cible n'a pas répondu à temps malgré une seconde tentative. Relancez l'audit pour une couverture complète.</div>}
+              <div className="muted small" style={{ marginTop: 8 }}>Score global = moyenne des scores de chaque module exécuté{sum.performance && ' ; la performance mesure le temps de réponse réel de la cible et varie selon sa charge du moment'}. Le score de sécurité ne dépend que des constats.</div>
               {sum.security?.info?.tls && <div className="muted small" style={{ marginTop: 6 }}>Certificat TLS : {sum.security.info.tls.subject} — émis par {sum.security.info.tls.issuer} — {sum.security.info.tls.protocol} / {sum.security.info.tls.cipher} — expire dans {sum.security.info.tls.daysLeft} jour(s)</div>}
               {sum.security?.info?.dns && <div className="muted small">DNS : SPF {sum.security.info.dns.spf ? 'présent' : 'absent'} · DMARC {sum.security.info.dns.dmarc ? 'présent' : 'absent'} · CAA {sum.security.info.dns.caa ? 'présent' : 'absent'}</div>}
             </div>

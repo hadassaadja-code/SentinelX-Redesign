@@ -306,3 +306,127 @@ export async function buildSummaryPdf(data: { orgName: string; from: Date; to: D
   }
   return p.finish()
 }
+
+// ---------- Rapport de sécurité par projet ----------
+const VSTATUS_FR: Record<string, string> = { EXPOSED: 'Exposé', NOTICE: 'À surveiller', OK: 'Aucun constat', UNTESTED: 'Non testé' }
+const VSTATUS_COLOR: Record<string, string> = { EXPOSED: '#b91c1c', NOTICE: '#a16207', OK: '#15803d', UNTESTED: '#64748b' }
+const LEVEL_FR: Record<string, string> = { P1: 'P1 - Immédiat', P2: 'P2 - Court terme', P3: 'P3 - Planifié', P4: 'P4 - Amélioration' }
+const LEVEL_COLOR: Record<string, string> = { P1: '#b91c1c', P2: '#c2410c', P3: '#a16207', P4: '#475569' }
+const yesNo = (v: any) => (v == null ? 'non évalué' : v ? 'oui' : 'non')
+
+/** Rapport de sécurité d'un projet : recensement des vecteurs, authentification/autorisation, chiffrement, priorités. */
+export async function buildProjectPdf(d: any): Promise<Buffer> {
+  const p = pdfDoc(`Rapport de sécurité - ${d.project.name}`)
+  const { doc, W, h2, kv, para, bars, scoreBadge } = p
+  const h3 = (t: string) => {
+    if (doc.y > 720) doc.addPage()
+    doc.moveDown(0.5).font('Helvetica-Bold').fontSize(11).fillColor(INK).text(safe(t)).fontSize(10).fillColor(TEXT).font('Helvetica')
+  }
+  doc.rect(0, 0, doc.page.width, 150).fillColor(INK).fill()
+  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(28).text('SENTINELX', 50, 48)
+  doc.fillColor('#9b8cff').font('Helvetica').fontSize(13).text('Rapport de sécurité du projet', 50, 86)
+  doc.fillColor('#c7cbe6').fontSize(10).text(safe(`${d.project.name} - ${fmtDate(d.generatedAt)}`), 50, 108)
+  doc.y = 175
+  doc.x = 50
+  doc.fillColor(TEXT).font('Helvetica').fontSize(10)
+  kv('Organisation', d.orgName)
+  kv('Projet', `${d.project.name}${d.project.description ? ` - ${d.project.description}` : ''}`)
+  if (d.project.techLead) kv('Responsable technique', d.project.techLead)
+  kv('Applications', `${d.coverage.applications} déclarée(s), ${d.coverage.scanned} auditée(s), ${d.coverage.activeTested} avec contrôles actifs`)
+  kv('Généré le', fmtDate(d.generatedAt))
+  doc.moveDown(1)
+  const y0 = doc.y
+  scoreBadge(d.totals.open, 'Possibilités d\'attaque ouvertes', 50, y0)
+  scoreBadge(d.totals.byLevel.P1, 'Priorité P1 (immédiat)', 172, y0)
+  scoreBadge(d.totals.byLevel.P2, 'Priorité P2 (court terme)', 294, y0)
+  scoreBadge(d.vectors.filter((v: any) => v.status === 'EXPOSED').length, 'Vecteurs exposés', 416, y0)
+  doc.y = y0 + 64
+  doc.x = 50
+
+  h2('Synthèse')
+  const exposed = d.vectors.filter((v: any) => v.status === 'EXPOSED')
+  para(exposed.length ? `${exposed.length} vecteur(s) d'attaque présentent au moins un constat de gravité faible à critique : ${exposed.map((v: any) => v.label).join(', ')}.` : d.coverage.scanned ? "Aucun vecteur d'attaque exposé parmi les contrôles exécutés." : "Aucune application de ce projet n'a encore été auditée : lancez un audit pour alimenter ce rapport.")
+  if (d.coverage.unscanned.length) para(`Applications sans audit terminé : ${d.coverage.unscanned.join(', ')}.`, MUTED, 9)
+  doc.moveDown(0.5)
+  bars(Object.keys(d.totals.bySeverity).map((k) => ({ label: SEV_FR[k], value: d.totals.bySeverity[k], color: SEV_COLOR[k] })))
+
+  // 1. Recensement des vecteurs d'attaque
+  h2("1. Recensement des vecteurs d'attaque")
+  para("Chaque vecteur regroupe les constats relevés sur les applications du projet. L'état « Non testé » signifie qu'aucun audit (ou aucun contrôle actif autorisé) n'a couvert ce vecteur.", MUTED, 9)
+  for (const v of d.vectors) {
+    if (doc.y > 680) doc.addPage()
+    doc.moveDown(0.5).font('Helvetica-Bold').fontSize(10.5).fillColor(VSTATUS_COLOR[v.status]).text(safe(`[${VSTATUS_FR[v.status]}] ${v.label}`))
+    doc.fillColor(TEXT).font('Helvetica').fontSize(9.5).text(safe(v.description))
+    kv('Scénario', v.attack)
+    kv('Prévention', v.mitigation)
+    kv('Constats', v.findings ? `${v.findings} - ${Object.keys(v.bySeverity).filter((k) => v.bySeverity[k]).map((k) => `${v.bySeverity[k]} ${SEV_FR[k].toLowerCase()}`).join(', ')}${v.applications.length ? ` - ${v.applications.join(', ')}` : ''}` : 'aucun')
+    if (v.top.length) kv('Principaux', v.top.map((t: any) => `#${t.rank} ${t.title} (${t.application})`).join(' ; '))
+  }
+  doc.fontSize(10)
+
+  // 2. Authentification et autorisation
+  h2('2. Authentification et autorisation des utilisateurs')
+  for (const a of d.applications) {
+    h3(`${a.name} (${a.environment}) - ${a.url}`)
+    if (!a.lastScan) { para('Aucun audit terminé.', MUTED, 9); continue }
+    const au = a.auth
+    if (au.loginForm == null && !au.api) para("Inventaire non disponible : relancez un audit pour collecter les points d'entrée.", MUTED, 9)
+    else {
+      kv('Formulaire de connexion sur la page principale', yesNo(au.loginForm))
+      kv('Authentification HTTP (WWW-Authenticate)', au.httpAuth ?? 'non')
+      kv('Fournisseurs externes (SSO / OAuth)', au.sso.length ? au.sso.join(', ') : 'aucun détecté')
+      kv("Points d'entrée identifiés", au.entryPoints.length ? au.entryPoints.join(', ') : 'aucun lien de connexion / administration détecté')
+      kv('Cookies posés', au.cookies.length ? au.cookies.map((c: any) => `${c.name}${c.session ? ' (session)' : ''} [${[c.secure && 'Secure', c.httpOnly && 'HttpOnly', c.sameSite && `SameSite=${c.sameSite}`].filter(Boolean).join(', ') || 'aucun attribut'}]`).join(' ; ') : 'aucun')
+    }
+    if (au.api) kv('API', `${au.api.operations} opération(s) documentée(s), ${au.api.secured} protégée(s), ${au.api.unsecured} sans exigence d'authentification - schémas : ${au.api.schemes.join(', ') || 'aucun'}`)
+    kv('Constats', [au.issues.auth && 'authentification', au.issues.authz && 'autorisation', au.issues.session && 'sessions / cookies', au.issues.csrf && 'CSRF'].filter(Boolean).join(', ') || 'aucun constat ouvert sur ces vecteurs')
+  }
+  const authF = d.prioritized.filter((f: any) => ['AUTH', 'AUTHZ', 'SESSION', 'CSRF'].includes(f.vector))
+  if (authF.length) { h3(`Constats liés (${authF.length})`); authF.forEach((f: any, i: number) => findingBlock(p, f, i)); doc.fontSize(10) }
+
+  // 3. Chiffrement du trafic
+  h2('3. Chiffrement du trafic web')
+  for (const a of d.applications) {
+    h3(`${a.name} (${a.environment}) - ${a.url}`)
+    if (!a.lastScan) { para('Aucun audit terminé.', MUTED, 9); continue }
+    const e = a.encryption
+    kv('HTTPS', e.https ? `oui (${e.finalUrl ?? a.url})` : 'NON - trafic en clair')
+    if (e.tls) {
+      kv('Certificat', `${e.tls.subject ?? '-'} émis par ${e.tls.issuer ?? '-'} - ${e.tls.authorized ? 'valide' : `NON VALIDE (${e.tls.error})`}${e.tls.daysLeft != null ? ` - expire dans ${e.tls.daysLeft} jour(s)` : ''}`)
+      kv('Protocole négocié', `${e.tls.protocol ?? '-'} / ${e.tls.cipher ?? '-'}${e.tls.curve ? ` (${e.tls.curve})` : e.tls.bits ? ` (RSA ${e.tls.bits} bits)` : ''}`)
+      kv('TLS 1.3', yesNo(e.tls13))
+      kv('HTTP/2 (ALPN)', e.alpn ? e.alpn : 'non évalué')
+    } else if (e.tlsError) kv('TLS', `sonde en échec : ${e.tlsError}`)
+    kv('TLS 1.0 / 1.1 encore accepté', e.legacyTls ? 'OUI' : 'non')
+    kv('HSTS', e.hsts ? (e.hsts.present ? `max-age=${e.hsts.maxAge}${e.hsts.includeSubDomains ? ', includeSubDomains' : ''}${e.hsts.preload ? ', preload' : ''}` : 'absent') : 'non évalué')
+    kv('HTTP redirigé vers HTTPS', e.httpNotRedirected ? 'NON' : 'oui / non applicable')
+    kv('Contenu mixte', e.mixedContent ? 'OUI' : 'non')
+    if (e.dns) kv('CAA (autorités de certification autorisées)', yesNo(e.dns.caa))
+  }
+  const encF = d.prioritized.filter((f: any) => f.vector === 'TRANSPORT')
+  if (encF.length) { h3(`Constats liés (${encF.length})`); encF.forEach((f: any, i: number) => findingBlock(p, f, i)); doc.fontSize(10) }
+
+  // 4. Toutes les possibilités d'attaque par priorité
+  h2(`4. Toutes les possibilités d'attaque par ordre de priorité (${d.prioritized.length})`)
+  para("Priorité = gravité du constat, exposition de l'environnement (production), confirmation, persistance entre audits et criticité du vecteur. P1 : corriger immédiatement ; P2 : sous 30 jours ; P3 : planifier ; P4 : amélioration continue.", MUTED, 9)
+  if (!d.prioritized.length) para('Aucun constat ouvert.')
+  let lastLevel = ''
+  d.prioritized.forEach((f: any, i: number) => {
+    if (f.level !== lastLevel) {
+      lastLevel = f.level
+      if (doc.y > 680) doc.addPage()
+      doc.moveDown(0.6).font('Helvetica-Bold').fontSize(12).fillColor(LEVEL_COLOR[f.level]).text(safe(`${LEVEL_FR[f.level]} (${d.totals.byLevel[f.level]})`)).fillColor(TEXT).fontSize(10)
+    }
+    findingBlock(p, { ...f, title: `${f.title} - ${f.application}` }, i)
+    kv('Vecteur', `${f.vectorLabel} - priorité ${f.priority}`)
+  })
+  doc.fontSize(10)
+
+  // 5. Couverture
+  h2('5. Couverture et limites')
+  for (const a of d.applications) kv(a.name, a.lastScan ? `audit du ${fmtDate(a.lastScan.date)} - score ${a.lastScan.score ?? '-'}/100 - modules ${a.lastScan.modules} - ${a.lastScan.active ? 'contrôles actifs inclus' : 'contrôles passifs uniquement'}${a.verifiedAt ? ' - propriété vérifiée' : ''}` : "aucun audit terminé")
+  doc.moveDown(0.6)
+  para("Ce rapport agrège les constats des derniers audits automatisés de chaque application. Les contrôles sont passifs ou actifs non destructifs et n'incluent aucune tentative d'exploitation : il ne remplace pas un test d'intrusion manuel, et l'absence de constat ne garantit pas l'absence de vulnérabilité.", MUTED, 8.5)
+  void W
+  return p.finish()
+}
