@@ -277,7 +277,7 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .finding { border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: 20px; padding: 16px 18px; margin-bottom: 12px; background: var(--panel); box-shadow: var(--shadow); }
 .finding.CRITICAL { border-left-color: var(--crit); } .finding.HIGH { border-left-color: var(--high); } .finding.MEDIUM { border-left-color: var(--med); } .finding.LOW { border-left-color: var(--low); }
 .finding dl { margin: 12px 0 0; display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; font-size: 13px; }
-.finding dt { color: var(--muted); font-weight: 600; } .finding dd { margin: 0; min-width: 0; }
+.finding dt { color: var(--muted); font-weight: 600; } .finding dd { margin: 0; min-width: 0; white-space: pre-wrap; }
 .finding dd.mono { background: var(--panel2); padding: 8px 10px; border-radius: 10px; }
 .trend { display: flex; align-items: flex-end; gap: 7px; height: 120px; }
 /* Onglets en puces arrondies */
@@ -689,3 +689,7 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .pz { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; letter-spacing: 0.02em; }
 .pz.on { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .pz.off { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); text-decoration: line-through; }
+
+/* Recommandations : exemple de configuration copiable */
+.fixbox { margin-top: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.fixbox pre { margin: 6px 0 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 1.5; }

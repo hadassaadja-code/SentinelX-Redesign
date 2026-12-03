@@ -48,6 +48,27 @@ const SENSITIVE_FILES: Array<{ path: string; test: (r: Fetched) => boolean; sev:
 ]
 const isHtml = (r: Fetched) => (r.headers.get('content-type') ?? '').includes('html')
 
+// Exemples de configuration (Nginx, Apache, Express) ajoutés aux recommandations des constats de configuration
+const FIXES: Array<[RegExp, string]> = [
+  [/HSTS manquant/i, 'Nginx : add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\nApache : Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"\nExpress (helmet) : app.use(helmet.hsts({ maxAge: 31536000, includeSubDomains: true }))'],
+  [/Content-Security-Policy manquante/i, "Nginx : add_header Content-Security-Policy \"default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'\" always;\nCommencer en Content-Security-Policy-Report-Only pour vérifier qu'aucune ressource légitime n'est bloquée, puis passer en mode bloquant."],
+  [/anti-clickjacking/i, 'Nginx : add_header X-Frame-Options "DENY" always;\nApache : Header always set X-Frame-Options "DENY"\nOu la directive CSP frame-ancestors \'none\' (ou la liste des domaines autorisés à intégrer la page).'],
+  [/X-Content-Type-Options/i, 'Nginx : add_header X-Content-Type-Options "nosniff" always;\nApache : Header always set X-Content-Type-Options "nosniff"'],
+  [/Referrer-Policy/i, 'Nginx : add_header Referrer-Policy "strict-origin-when-cross-origin" always;\nApache : Header always set Referrer-Policy "strict-origin-when-cross-origin"'],
+  [/Permissions-Policy/i, 'Nginx : add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;'],
+  [/Cross-Origin-Opener-Policy/i, 'Nginx : add_header Cross-Origin-Opener-Policy "same-origin" always;'],
+  [/Cookie « .* » sans attribut/i, 'Exemple : Set-Cookie: session=…; Path=/; Secure; HttpOnly; SameSite=Lax\nExpress : res.cookie(name, value, { httpOnly: true, secure: true, sameSite: \'lax\' })\nPHP : session.cookie_secure=1, session.cookie_httponly=1, session.cookie_samesite=Lax'],
+  [/HTTP non redirigé vers HTTPS/i, 'Nginx : server { listen 80; return 301 https://$host$request_uri; }\nApache : RewriteEngine On / RewriteCond %{HTTPS} off / RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]'],
+  [/TLS 1\.0 \/ 1\.1 encore accepté|TLS 1\.3 non pris en charge|Protocole TLS obsolète/i, 'Nginx : ssl_protocols TLSv1.2 TLSv1.3;\nApache : SSLProtocol -all +TLSv1.2 +TLSv1.3'],
+  [/Version du serveur exposée|Technologie exposée/i, 'Nginx : server_tokens off;\nApache : ServerTokens Prod et ServerSignature Off\nExpress : app.disable(\'x-powered-by\')'],
+  [/Listage de répertoire/i, 'Nginx : autoindex off;\nApache : Options -Indexes'],
+  [/Dépôt Git exposé|Configuration Git exposée|Fichier \.env exposé/i, 'Nginx : location ~ /\\.(git|env) { deny all; return 404; }\nApache : RedirectMatch 404 /\\.(git|env)\nPuis renouveler tout secret potentiellement exposé.'],
+]
+const withFix = (title: string, recommendation: string) => {
+  const f = FIXES.find(([re]) => re.test(title))
+  return f && !recommendation.includes(f[1]) ? `${recommendation}\n\nExemple de configuration :\n${f[1]}` : recommendation
+}
+
 const SQL_ERRORS = [/You have an error in your SQL syntax/i, /Warning: mysql_/i, /unterminated quoted string/i, /PG::SyntaxError/i, /ORA-\d{5}/, /Microsoft OLE DB Provider for SQL Server/i, /SQLSTATE\[/i, /SQLite3::|sqlite3\.OperationalError/i, /Unclosed quotation mark/i, /syntax error at or near/i, /MySqlException|MySQLSyntaxErrorException/i, /PDOException/i]
 const STACK_TRACES = [/Traceback \(most recent call last\)/, /at [\w.$]+\([\w]+\.java:\d+\)/, /Stack trace:\s*#0/, /\bat\s+.+\.(js|ts):\d+:\d+\)?\s*$/m, /Exception in thread/, /System\.\w+Exception/, /Whoops! There was an error/i, /Laravel.*Exception|Illuminate\\/, /Django Version:|DEBUG = True/]
 
@@ -60,7 +81,42 @@ const JS_LIBS: Array<{ name: string; re: RegExp; safe: string; cve: string }> = 
   { name: 'Lodash', re: /lodash[-.]?(\d+\.\d+\.\d+)/i, safe: '4.17.21', cve: 'CVE-2021-23337 (injection de prototype)' },
   { name: 'Moment.js', re: /moment[-.]?(\d+\.\d+\.\d+)/i, safe: '2.29.4', cve: 'CVE-2022-31129 (ReDoS)' },
   { name: 'Vue', re: /vue[-.]?(\d+\.\d+\.\d+)(?:\.min)?\.js/i, safe: '2.6.0', cve: 'XSS ancien' },
+  { name: 'Handlebars', re: /handlebars[-.]?(\d+\.\d+\.\d+)/i, safe: '4.6.0', cve: 'CVE-2019-19919 (injection de prototype)' },
+  { name: 'Underscore', re: /underscore[-.]?(\d+\.\d+\.\d+)/i, safe: '1.12.1', cve: 'CVE-2021-23358 (injection de code)' },
+  { name: 'Axios', re: /axios[-.]?(\d+\.\d+\.\d+)/i, safe: '1.6.0', cve: 'CVE-2023-45857 (fuite de jeton CSRF)' },
+  { name: 'DOMPurify', re: /purify[-.]?(\d+\.\d+\.\d+)/i, safe: '2.4.0', cve: 'contournements XSS publiés' },
+  { name: 'TinyMCE', re: /tinymce[-.]?(\d+\.\d+\.\d+)/i, safe: '5.10.0', cve: 'CVE-2022-23494 (XSS)' },
+  { name: 'CKEditor', re: /ckeditor[-.]?(\d+\.\d+\.\d+)/i, safe: '4.21.0', cve: 'XSS multiples' },
+  { name: 'Swiper', re: /swiper[-.]?(\d+\.\d+\.\d+)/i, safe: '8.0.0', cve: 'version ancienne' },
 ]
+// Plateformes et serveurs : versions en fin de vie (plus de correctif de sécurité) ou anciennes
+const PLATFORMS: Array<{ name: string; re: RegExp; eol: (v: number[]) => 'EOL' | 'OLD' | null; note: string; fix: string }> = [
+  { name: 'PHP', re: /PHP\/(\d+\.\d+(?:\.\d+)?)/i, eol: (v) => (v[0] < 8 || (v[0] === 8 && v[1] < 2) ? 'EOL' : v[0] === 8 && v[1] < 3 ? 'OLD' : null), note: 'PHP 8.1 et antérieurs ne reçoivent plus de correctifs de sécurité.', fix: 'Migrer vers une version de PHP maintenue (8.3 ou plus récente) et masquer X-Powered-By (expose_php = Off).' },
+  { name: 'Apache httpd', re: /Apache\/(\d+\.\d+(?:\.\d+)?)/i, eol: (v) => (v[0] < 2 || (v[0] === 2 && v[1] < 4) ? 'EOL' : v[0] === 2 && v[1] === 4 && (v[2] ?? 0) < 58 ? 'OLD' : null), note: 'Apache 2.2 est en fin de vie ; les versions 2.4 anciennes comportent des vulnérabilités corrigées depuis.', fix: 'Mettre à jour Apache (2.4.58 ou plus récent) et activer ServerTokens Prod.' },
+  { name: 'nginx', re: /nginx\/(\d+\.\d+(?:\.\d+)?)/i, eol: (v) => (v[0] < 1 || (v[0] === 1 && v[1] < 20) ? 'EOL' : v[0] === 1 && v[1] < 24 ? 'OLD' : null), note: 'Les branches nginx antérieures à 1.20 ne sont plus maintenues.', fix: 'Mettre à jour nginx vers une branche stable maintenue et activer server_tokens off.' },
+  { name: 'Microsoft IIS', re: /Microsoft-IIS\/(\d+\.\d+)/i, eol: (v) => (v[0] < 10 ? 'EOL' : null), note: 'IIS 8.5 et antérieurs sont liés à des versions de Windows Server en fin de support.', fix: 'Migrer vers Windows Server et IIS 10 ou plus récents.' },
+  { name: 'WordPress', re: /WordPress (\d+\.\d+(?:\.\d+)?)/i, eol: (v) => (v[0] < 6 ? 'EOL' : v[0] === 6 && v[1] < 5 ? 'OLD' : null), note: 'Les versions anciennes de WordPress cumulent des vulnérabilités publiques dans le cœur.', fix: 'Mettre à jour WordPress et ses extensions, activer les mises à jour automatiques, retirer la balise generator.' },
+  { name: 'Drupal', re: /Drupal (\d+)(?:\.\d+)?/i, eol: (v) => (v[0] <= 7 ? 'EOL' : v[0] < 10 ? 'OLD' : null), note: 'Drupal 7 est en fin de vie depuis janvier 2025.', fix: 'Migrer vers Drupal 10 ou 11.' },
+  { name: 'Joomla', re: /Joomla!? ?(\d+)(?:\.\d+)?/i, eol: (v) => (v[0] <= 3 ? 'EOL' : v[0] < 5 ? 'OLD' : null), note: 'Joomla 3 est en fin de vie depuis août 2023.', fix: 'Migrer vers Joomla 5.' },
+  { name: 'OpenSSL (en-tête Server)', re: /OpenSSL\/(\d+\.\d+(?:\.\d+)?)/i, eol: (v) => (v[0] < 3 && !(v[0] === 1 && v[1] === 1) ? 'EOL' : v[0] === 1 ? 'OLD' : null), note: 'OpenSSL 1.0.x est en fin de vie ; 1.1.1 ne reçoit plus de correctifs.', fix: 'Mettre à jour OpenSSL (3.x) et ne pas exposer sa version.' },
+]
+const parseVer = (s: string) => s.split('.').map((x) => parseInt(x, 10) || 0)
+
+// Fuites dans le code livré au navigateur (recherche de motifs ; les valeurs sont masquées dans la preuve)
+const SECRETS: Array<{ name: string; re: RegExp; sev: Severity }> = [
+  { name: "Clé d'accès AWS", re: /\b(AKIA|ASIA)[0-9A-Z]{16}\b/g, sev: 'CRITICAL' },
+  { name: 'Clé API Google', re: /\bAIza[0-9A-Za-z_-]{35}\b/g, sev: 'HIGH' },
+  { name: 'Clé secrète Stripe', re: /\bsk_live_[0-9a-zA-Z]{20,}\b/g, sev: 'CRITICAL' },
+  { name: 'Jeton Slack', re: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g, sev: 'HIGH' },
+  { name: 'Jeton GitHub', re: /\b(ghp|gho|ghu|ghs)_[A-Za-z0-9]{36}\b/g, sev: 'HIGH' },
+  { name: 'Clé privée', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g, sev: 'CRITICAL' },
+  { name: 'Jeton JWT', re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, sev: 'MEDIUM' },
+  { name: 'Jeton SendGrid', re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, sev: 'HIGH' },
+  { name: 'Jeton Twilio', re: /\bSK[0-9a-fA-F]{32}\b/g, sev: 'HIGH' },
+  { name: 'URL de base de données avec identifiants', re: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s"'<>:@]+:[^\s"'<>@]+@[^\s"'<>]+/gi, sev: 'CRITICAL' },
+  { name: 'Mot de passe en clair dans le code', re: /(?:password|passwd|pwd|secret|api[_-]?key)\s*[:=]\s*["'][^"'\s]{8,}["']/gi, sev: 'MEDIUM' },
+]
+const mask = (s: string) => (s.length > 10 ? `${s.slice(0, 6)}…${s.slice(-2)} (${s.length} caractères)` : '…')
 const cmpVer = (a: string, b: string) => {
   const x = a.split('.').map(Number), y = b.split('.').map(Number)
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0)
@@ -91,7 +147,7 @@ export function analyzeCsp(csp: string): string[] {
 export async function runSecurity(ctx: ScanContext, col: Collector): Promise<void> {
   const app = ctx.app
   const add = (severity: Severity, title: string, description: string, resource: string, evidence: string, recommendation: string, category: string, cwe = '', owasp = '') =>
-    col.add({ severity, title, description, resource, evidence: cut(evidence, 600), recommendation, category, cwe, owasp })
+    col.add({ severity, title, description, resource, evidence: cut(evidence, 600), recommendation: withFix(title, recommendation), category, cwe, owasp })
   const get = (url: string, o: any = {}) => safeRequest(url, { scope: ctx.scope, ...o })
   // Contrôles de lecture seule : une seconde tentative en cas d'échec réseau, puis décompte comme « non concluant » (affiché dans la synthèse)
   col.info.inconclusive = 0
@@ -164,6 +220,23 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
 
   // ===== En-têtes de sécurité =====
   await ctx.progress(18, 'Sécurité : en-têtes HTTP')
+  const cookiesHdr: string[] = (h as any).getSetCookie?.() ?? []
+  // Relevé détaillé des en-têtes (affiché dans l'onglet « Analyse sécurité » et le rapport)
+  const hdr = (name: string, verdict: (v: string | null) => [string, string]) => { const v = h.get(name); const [state, note] = verdict(v); return { name, value: v ? cut(v, 160) : null, state, note } }
+  col.info.headers = [
+    hdr('Strict-Transport-Security', (v) => (!https ? ['N/A', 'Site servi en HTTP'] : !v ? ['ABSENT', 'Rétrogradation HTTPS → HTTP possible'] : Number(/max-age=(\d+)/i.exec(v)?.[1] ?? 0) < 15552000 ? ['FAIBLE', 'max-age inférieur à 180 jours'] : /includeSubDomains/i.test(v) ? ['OK', /preload/i.test(v) ? 'Durée longue, sous-domaines, preload' : 'Durée longue et sous-domaines'] : ['PARTIEL', 'Sans includeSubDomains'])),
+    hdr('Content-Security-Policy', (v) => (!v ? ['ABSENT', "L'impact d'une injection de script n'est pas limité"] : analyzeCsp(v).length ? ['PARTIEL', analyzeCsp(v).join(' ; ')] : ['OK', 'Politique restrictive'])),
+    hdr('X-Frame-Options', (v) => (v ? ['OK', v] : /frame-ancestors/i.test(h.get('content-security-policy') ?? '') ? ['OK', 'Couvert par CSP frame-ancestors'] : ['ABSENT', 'Intégration en iframe possible (clickjacking)'])),
+    hdr('X-Content-Type-Options', (v) => (/nosniff/i.test(v ?? '') ? ['OK', 'nosniff'] : ['ABSENT', 'Détournement de type MIME possible'])),
+    hdr('Referrer-Policy', (v) => (!v ? ['ABSENT', 'URL internes transmises aux sites tiers'] : /unsafe-url|^origin-when-cross-origin$/i.test(v) ? ['FAIBLE', v] : ['OK', v])),
+    hdr('Permissions-Policy', (v) => (v ? ['OK', 'Fonctionnalités restreintes'] : ['ABSENT', 'Caméra, micro, géolocalisation non restreints'])),
+    hdr('Cross-Origin-Opener-Policy', (v) => (v ? ['OK', v] : ['ABSENT', 'Isolation des fenêtres non garantie'])),
+    hdr('Cross-Origin-Resource-Policy', (v) => (v ? ['OK', v] : ['INFO', 'Non défini (optionnel)'])),
+    hdr('Cache-Control', (v) => (!v ? ['INFO', 'Non défini'] : /no-store|private/i.test(v) ? ['OK', v] : cookiesHdr.length ? ['FAIBLE', 'Réponse avec cookie potentiellement mise en cache'] : ['INFO', v])),
+    hdr('Server', (v) => (!v ? ['OK', 'Non divulgué'] : /\d/.test(v) ? ['FAIBLE', 'Version divulguée'] : ['INFO', v])),
+    hdr('X-Powered-By', (v) => (v ? ['FAIBLE', 'Technologie divulguée'] : ['OK', 'Non divulgué'])),
+    hdr('Set-Cookie', () => (cookiesHdr.length ? [cookiesHdr.every((c) => /;\s*httponly/i.test(c) && (!https || /;\s*secure/i.test(c)) && /;\s*samesite/i.test(c)) ? 'OK' : 'PARTIEL', `${cookiesHdr.length} cookie(s)`] : ['INFO', 'Aucun cookie posé'])),
+  ]
   const csp = h.get('content-security-policy')
   if (!csp) add('MEDIUM', 'Content-Security-Policy manquante', "Sans CSP, l'impact d'une injection de script (XSS) n'est pas limité par le navigateur.", page.url, missing('Content-Security-Policy'), "Définir une politique CSP restrictive (default-src 'self' au minimum).", 'HEADERS', 'CWE-1021', 'A05:2021')
   else {
@@ -176,11 +249,25 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
   if (!h.get('permissions-policy')) add('INFO', 'Permissions-Policy manquante', 'Les fonctionnalités sensibles du navigateur (caméra, micro, géolocalisation) ne sont pas restreintes.', page.url, missing('Permissions-Policy'), 'Déclarer une Permissions-Policy limitant les fonctionnalités inutilisées.', 'HEADERS', '', 'A05:2021')
   if (!(h.get('cross-origin-opener-policy'))) add('INFO', 'Cross-Origin-Opener-Policy absente', 'Isolation des fenêtres ouvertes non garantie.', page.url, missing('Cross-Origin-Opener-Policy'), 'Ajouter : Cross-Origin-Opener-Policy: same-origin', 'HEADERS', '', 'A05:2021')
   const cc = h.get('cache-control') ?? ''
-  const cookiesHdr: string[] = (h as any).getSetCookie?.() ?? []
   if (cookiesHdr.length && !/no-store|private/i.test(cc)) add('LOW', 'Réponse avec cookie mise en cache', 'Une réponse qui pose un cookie ne déclare pas Cache-Control: no-store/private : un cache intermédiaire pourrait la conserver.', page.url, `Cache-Control: ${cc || '(absent)'} — ${cookiesHdr.length} Set-Cookie`, 'Ajouter Cache-Control: no-store (ou private) sur les réponses personnalisées.', 'HEADERS', 'CWE-525', 'A05:2021')
 
   // ===== Divulgation d'informations =====
   const server = h.get('server')
+  // Plateformes et serveurs en fin de vie ou anciens : corrélation avec les versions divulguées
+  {
+    const gen = /<meta[^>]*name\s*=\s*["']generator["'][^>]*content\s*=\s*["']([^"']+)["']/i.exec(html)?.[1] ?? ''
+    const sources: Array<[string, string]> = [['Server', server ?? ''], ['X-Powered-By', h.get('x-powered-by') ?? ''], ['meta generator', gen]]
+    for (const [src, val] of sources) {
+      if (!val) continue
+      for (const pf of PLATFORMS) {
+        const m = pf.re.exec(val)
+        if (!m) continue
+        const state = pf.eol(parseVer(m[1]))
+        if (state === 'EOL') add('HIGH', `${pf.name} ${m[1]} en fin de vie`, `${pf.note} Les vulnérabilités publiées pour cette version ne seront pas corrigées.`, page.url, `${src}: ${cut(val, 120)}`, pf.fix, 'DEPENDENCIES', 'CWE-1104', 'A06:2021')
+        else if (state === 'OLD') add('MEDIUM', `${pf.name} ${m[1]} obsolète`, `Version ancienne de ${pf.name} : des correctifs de sécurité ont été publiés depuis.`, page.url, `${src}: ${cut(val, 120)}`, pf.fix, 'DEPENDENCIES', 'CWE-1104', 'A06:2021')
+      }
+    }
+  }
   if (server && /\d/.test(server)) add('LOW', 'Version du serveur exposée', 'La version du serveur facilite la recherche de vulnérabilités connues.', page.url, `Server: ${server}`, "Masquer la version dans l'en-tête Server.", 'DISCLOSURE', 'CWE-200', 'A05:2021')
   for (const name of ['x-powered-by', 'x-aspnet-version', 'x-aspnetmvc-version', 'x-generator']) {
     const v = h.get(name)
@@ -282,6 +369,128 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
     }
   }
 
+  // ===== Fuites dans le code livré au navigateur (lecture seule) =====
+  await ctx.progress(28, 'Sécurité : code client (secrets, source maps)')
+  {
+    const scripts = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi)].map((m) => { try { return new URL(m[1], page.url) } catch { return null } }).filter((l): l is URL => !!l && l.origin === u.origin && inScope(ctx.scope, l)).slice(0, ctx.profile === 'DEEP' ? 8 : 4)
+    const sources: Array<[string, string]> = [[page.url, html]]
+    let mapsExposed: string[] = []
+    for (const l of scripts) {
+      if (await ctx.cancelled()) return
+      try {
+        const js = await get(l.href, { maxBytes: 1_500_000 })
+        if (js.status !== 200) continue
+        sources.push([l.href, js.body])
+        const map = /\/\/[#@]\s*sourceMappingURL\s*=\s*(\S+)/.exec(js.body.slice(-400))?.[1]
+        if (map && !map.startsWith('data:')) {
+          try {
+            const mu = new URL(map, l.href)
+            if (mu.origin === u.origin) {
+              const mr = await get(mu.href, { maxBytes: 200000 })
+              if (mr.status === 200 && /"sources"\s*:/.test(mr.body)) mapsExposed.push(mu.href)
+            }
+          } catch {}
+        }
+      } catch {}
+    }
+    for (const [where, text] of sources) {
+      for (const s of SECRETS) {
+        const found = [...text.matchAll(s.re)].map((m) => m[0]).filter((v) => !/example|sample|xxxx|your[_-]?key|placeholder|00000000/i.test(v)).slice(0, 3)
+        if (found.length) add(s.sev, `${s.name} exposé(e) dans le code client`, `Un motif ressemblant à « ${s.name.toLowerCase()} » figure dans le code livré au navigateur : toute personne visitant le site peut le lire. Vérifier s'il s'agit d'un secret réel ; s'il l'est, le considérer comme compromis.`, where, found.map(mask).join(' ; '), 'Retirer le secret du code client, le révoquer et le régénérer, le conserver côté serveur (variables d\'environnement) et faire transiter les appels sensibles par votre API.', 'EXPOSURE', 'CWE-798', 'A02:2021')
+      }
+      if (/localStorage\.setItem\(\s*["'](?:[^"']*(?:token|jwt|auth|session)[^"']*)["']/i.test(text)) add('LOW', "Jeton d'authentification stocké dans localStorage", 'Le code client enregistre un jeton dans localStorage : accessible à tout script exécuté sur la page (XSS, extension), sans protection HttpOnly.', where, cut(text.match(/localStorage\.setItem\(\s*["'][^"']*(?:token|jwt|auth|session)[^"']*["']/i)?.[0] ?? '', 120), 'Préférer un cookie de session HttpOnly + SameSite, ou limiter la durée de vie du jeton et le renouveler côté serveur.', 'AUTH', 'CWE-922', 'A07:2021')
+    }
+    if (mapsExposed.length) add('MEDIUM', 'Source maps JavaScript exposés', 'Les fichiers .map publiés permettent de reconstituer le code source original (logique métier, points de terminaison internes, commentaires).', mapsExposed[0], mapsExposed.slice(0, 4).join('\n'), 'Ne pas publier les source maps en production (ou les restreindre par authentification) et retirer la directive sourceMappingURL.', 'EXPOSURE', 'CWE-540', 'A05:2021')
+    col.info.clientCode = { scripts: scripts.length, sourceMaps: mapsExposed.length }
+  }
+
+  // ===== Analyse des pages internes (lecture seule) : cohérence des protections, formulaires, scripts, bibliothèques =====
+  await ctx.progress(30, 'Sécurité : analyse des pages internes')
+  {
+    const maxPages = ctx.profile === 'DEEP' ? 20 : 8
+    const candidates: string[] = []
+    const seen = new Set<string>([page.url])
+    for (const m of html.matchAll(/href\s*=\s*["']([^"'#\s]+)["']/gi)) {
+      try {
+        const l = new URL(m[1], page.url)
+        l.hash = ''
+        if (l.origin !== u.origin || seen.has(l.href) || !inScope(ctx.scope, l)) continue
+        if (/\.(png|jpe?g|gif|svg|webp|ico|css|js|mjs|json|xml|pdf|zip|woff2?|ttf|mp4|mp3|webmanifest|txt)$/i.test(l.pathname)) continue
+        seen.add(l.href)
+        // Les pages d'authentification et d'administration sont analysées en priorité
+        if (/(login|signin|connexion|auth|register|inscription|account|compte|admin|dashboard|password|contact|checkout|panier|cart)/i.test(l.pathname)) candidates.unshift(l.href)
+        else candidates.push(l.href)
+      } catch {}
+    }
+    // Pages supplémentaires déclarées dans sitemap.xml (même origine, dans le périmètre)
+    try {
+      const sm = await get(`${base}/sitemap.xml`, { maxBytes: 300000 })
+      if (sm.status === 200 && /<loc>/i.test(sm.body)) {
+        for (const m of sm.body.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) {
+          try {
+            const l = new URL(m[1])
+            if (l.origin !== u.origin || seen.has(l.href) || !inScope(ctx.scope, l) || /\.(xml|pdf|png|jpe?g|gif|webp)$/i.test(l.pathname)) continue
+            seen.add(l.href)
+            candidates.push(l.href)
+            if (candidates.length > 60) break
+          } catch {}
+        }
+        col.info.sitemap = true
+      }
+    } catch {}
+    const pages: any[] = [{ url: page.url, status: page.status, main: true, csp: !!csp, xfo: !!h.get('x-frame-options') || /frame-ancestors/i.test(csp ?? ''), hsts: !!h.get('strict-transport-security'), cookies: cookiesHdr.length, forms: forms.length, login: forms.some((f) => /type\s*=\s*["']?password/i.test(f)), extScripts: extScripts.length }]
+    const noCsrf: string[] = [], httpLogin: string[] = [], sriPages: string[] = [], inconsistentCsp: string[] = [], inconsistentXfo: string[] = []
+    for (const href of candidates.slice(0, maxPages)) {
+      if (await ctx.cancelled()) return
+      let r: Fetched
+      try { r = await get(href, { maxBytes: 400000 }) } catch { continue }
+      if (r.status >= 400 || !isHtml(r)) { pages.push({ url: href, status: r.status, skipped: true }); continue }
+      const ph = r.headers, pb = r.body
+      const pcsp = ph.get('content-security-policy')
+      const pcookies: string[] = (ph as any).getSetCookie?.() ?? []
+      const pforms = pb.match(/<form\b[\s\S]*?<\/form>/gi) ?? []
+      const login = pforms.some((f) => /type\s*=\s*["']?password/i.test(f))
+      const pext = [...pb.matchAll(/<script\b[^>]*\ssrc\s*=\s*["']([^"']+)["'][^>]*>/gi)].filter((m) => /^https?:\/\//i.test(m[1]) && !m[1].startsWith(base) && !/\sintegrity\s*=/i.test(m[0]))
+      const info = { url: r.url, status: r.status, csp: !!pcsp, xfo: !!ph.get('x-frame-options') || /frame-ancestors/i.test(pcsp ?? ''), hsts: !!ph.get('strict-transport-security'), cookies: pcookies.length, forms: pforms.length, login, extScripts: pext.length }
+      pages.push(info)
+      if (login) {
+        // Page de connexion : analyse spécifique (lecture seule)
+        const lf = pforms.find((f) => /type\s*=\s*["']?password/i.test(f)) ?? ''
+        const tag = lf.match(/<form\b[^>]*>/i)?.[0] ?? ''
+        const action = /action\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]
+        try { if (action && new URL(action, r.url).origin !== u.origin) add('MEDIUM', 'Formulaire de connexion soumis vers un domaine tiers', 'Les identifiants sont envoyés à une autre origine que le site : vérifier qu\'il s\'agit bien d\'un fournisseur d\'identité légitime.', r.url, cut(tag, 200), 'Soumettre le formulaire vers votre propre domaine ou utiliser un flux OAuth/OpenID standard.', 'AUTH', 'CWE-601', 'A07:2021') } catch {}
+        if (!pcsp) add('MEDIUM', 'Page de connexion sans Content-Security-Policy', "Une injection de script sur la page de connexion permettrait de capturer les identifiants saisis ; la CSP est la seconde ligne de défense.", r.url, 'Content-Security-Policy absent sur une page avec champ mot de passe', "Définir une CSP stricte au moins sur les pages d'authentification.", 'AUTH', 'CWE-1021', 'A05:2021')
+        if (!/autocomplete\s*=\s*["']?(current-password|new-password)/i.test(lf)) add('INFO', 'Champ mot de passe sans autocomplete explicite', "L'attribut autocomplete=\"current-password\" aide les gestionnaires de mots de passe (mots de passe forts et uniques).", r.url, cut(lf.match(/<input[^>]*type\s*=\s*["']?password[^>]*>/i)?.[0] ?? '', 160), 'Ajouter autocomplete="current-password" (connexion) ou "new-password" (inscription).', 'AUTH', 'CWE-522', '')
+        if (!/captcha|turnstile|hcaptcha|recaptcha/i.test(pb) && !/data-sitekey/i.test(pb)) add('INFO', 'Aucune protection anti-automatisation visible sur la connexion', "Aucun CAPTCHA ou défi n'a été repéré sur la page de connexion. Constat informatif : la limitation des tentatives peut être appliquée côté serveur sans élément visible.", r.url, 'Aucun marqueur CAPTCHA / Turnstile dans la page', 'Limiter les tentatives par compte et par adresse IP, journaliser les échecs, proposer la 2FA.', 'AUTH', 'CWE-307', 'A07:2021')
+      }
+      if (csp && !pcsp) inconsistentCsp.push(r.url)
+      if (pages[0].xfo && !info.xfo) inconsistentXfo.push(r.url)
+      if (login && !r.url.startsWith('https:')) httpLogin.push(r.url)
+      if (pforms.some((f) => /method\s*=\s*["']?post/i.test(f) && !/name\s*=\s*["']?[^"'>\s]*(csrf|token|nonce|authenticity|_token|xsrf)/i.test(f))) noCsrf.push(r.url)
+      if (pext.length) sriPages.push(r.url)
+      if (/<(script|img|iframe|link|video|audio|source)\b[^>]*(?:src|href)\s*=\s*["']http:\/\/[^"']+["']/i.test(pb) && r.url.startsWith('https:')) add('MEDIUM', 'Contenu mixte (ressource HTTP sur page HTTPS)', 'Une ressource est chargée en clair depuis une page chiffrée.', r.url, cut(pb.match(/<(?:script|img|iframe|link|video|audio|source)\b[^>]*(?:src|href)\s*=\s*["']http:\/\/[^"']+["'][^>]*>/i)?.[0] ?? '', 200), 'Charger toutes les ressources en HTTPS.', 'TRANSPORT', 'CWE-319', 'A02:2021')
+      for (const c of pcookies.slice(0, 10)) {
+        const name = c.split('=')[0].trim()
+        const lacks = [https && !/;\s*secure/i.test(c) && 'Secure', !/;\s*httponly/i.test(c) && 'HttpOnly', !/;\s*samesite/i.test(c) && 'SameSite'].filter(Boolean)
+        if (lacks.length) add(/sess|sid|token|auth|jwt|remember/i.test(name) ? 'MEDIUM' : 'LOW', `Cookie « ${name} » sans attribut ${lacks.join(', ')}`, 'Les attributs de sécurité du cookie sont incomplets.', r.url, `Set-Cookie: ${c.replace(/=([^;]{6})[^;]*/, '=$1…')}`, 'Définir les attributs Secure, HttpOnly et SameSite sur les cookies.', 'COOKIES', 'CWE-614', 'A05:2021')
+      }
+      for (const m of pb.matchAll(/(?:src)\s*=\s*["']([^"']+\.js)[^"']*["']/gi)) {
+        for (const lib of JS_LIBS) {
+          const v = lib.re.exec(m[1])?.[1]
+          if (v && /^\d+\.\d+/.test(v) && cmpVer(v, lib.safe) < 0) add('MEDIUM', `${lib.name} ${v} obsolète`, `Cette version de ${lib.name} est antérieure à ${lib.safe} et concernée par des vulnérabilités publiées (${lib.cve}).`, m[1], `Script : ${cut(m[1], 160)} (page ${r.url})`, `Mettre à jour ${lib.name} vers la version ${lib.safe} ou plus récente.`, 'DEPENDENCIES', 'CWE-1104', 'A06:2021')
+        }
+      }
+      if (/(Traceback \(most recent call last\)|Stack trace:|Whoops! There was an error|Exception in thread)/.test(pb)) add('MEDIUM', 'Trace technique sur une page interne', 'Une page affiche une trace de pile ou des détails internes.', r.url, cut(pb.match(/(Traceback[^\n]*|Stack trace:[^\n]*|Whoops![^\n]*|Exception in thread[^\n]*)/)?.[0] ?? '', 160), 'Afficher une page d\'erreur générique en production et journaliser les détails côté serveur.', 'DISCLOSURE', 'CWE-209', 'A05:2021')
+    }
+    if (inconsistentCsp.length) add('MEDIUM', 'Content-Security-Policy absente sur certaines pages', `La page principale définit une CSP mais ${inconsistentCsp.length} page(s) interne(s) n'en ont pas : la protection est contournable en ciblant ces pages.`, base, inconsistentCsp.slice(0, 6).join('\n'), 'Appliquer la CSP au niveau du serveur ou du middleware pour toutes les réponses HTML.', 'HEADERS', 'CWE-1021', 'A05:2021')
+    if (inconsistentXfo.length) add('MEDIUM', 'Protection anti-clickjacking absente sur certaines pages', `${inconsistentXfo.length} page(s) interne(s) peuvent être intégrées dans une iframe alors que la page principale est protégée.`, base, inconsistentXfo.slice(0, 6).join('\n'), 'Appliquer X-Frame-Options ou frame-ancestors sur toutes les réponses.', 'HEADERS', 'CWE-1021', 'A05:2021')
+    for (const p of httpLogin) add('HIGH', 'Formulaire de connexion servi sans chiffrement', 'Un formulaire contenant un champ mot de passe est servi en HTTP : les identifiants peuvent être interceptés.', p, 'Champ type=password sur une page http://', 'Servir et soumettre ce formulaire exclusivement en HTTPS.', 'AUTH', 'CWE-319', 'A02:2021')
+    if (noCsrf.length) add('INFO', `Formulaires POST sans jeton anti-CSRF visible (${noCsrf.length} page(s))`, "Aucun champ de type jeton n'a été repéré dans des formulaires POST. Constat non confirmé : la protection peut reposer sur un autre mécanisme (cookie SameSite, en-tête).", base, noCsrf.slice(0, 8).join('\n'), 'Vérifier manuellement la protection CSRF de ces formulaires.', 'CSRF', 'CWE-352', 'A01:2021')
+    if (sriPages.length) add('LOW', `Scripts tiers sans Subresource Integrity sur ${sriPages.length} page(s) interne(s)`, 'Des pages internes chargent des scripts depuis des domaines tiers sans attribut integrity.', base, sriPages.slice(0, 8).join('\n'), 'Ajouter integrity et crossorigin sur les scripts tiers, ou les héberger localement.', 'SUPPLYCHAIN', 'CWE-829', 'A08:2021')
+    col.info.pages = pages
+    col.info.coverage = { pagesFound: candidates.length, pagesAnalyzed: pages.filter((p) => !p.skipped).length, profile: ctx.profile, active: ctx.active }
+  }
+
   // ===== Fichiers et chemins sensibles (lecture seule) =====
   await ctx.progress(34, 'Sécurité : fichiers exposés')
   for (const sf of SENSITIVE_FILES) {
@@ -335,9 +544,12 @@ export async function runSecurity(ctx: ScanContext, col: Collector): Promise<voi
     const dmarc = (await txt(`_dmarc.${apex}`)).find((t) => /^v=DMARC1/i.test(t))
     if (!dmarc) add('LOW', 'Enregistrement DMARC absent', `Le domaine ${apex} ne publie pas de politique DMARC.`, `_dmarc.${apex}`, 'Aucun TXT "v=DMARC1" trouvé', 'Publier un enregistrement DMARC (p=quarantine ou p=reject).', 'DNS', 'CWE-290', '')
     else if (/p=none/i.test(dmarc)) add('INFO', 'DMARC en mode surveillance (p=none)', 'La politique DMARC n\'impose aucune action sur les messages usurpés.', `_dmarc.${apex}`, dmarc, 'Passer progressivement à p=quarantine puis p=reject.', 'DNS', 'CWE-290', '')
+    const dkimSel = ['default', 'google', 'selector1', 'selector2', 'k1', 'mail', 'dkim', 's1', 'mandrill', 'zoho']
+    const dkim = (await Promise.all(dkimSel.map((s) => txt(`${s}._domainkey.${apex}`)))).some((l) => l.some((t) => /v=DKIM1/i.test(t)))
+    if (!dkim) add('INFO', 'DKIM non détecté sur les sélecteurs courants', `Aucune clé DKIM trouvée pour ${apex} sur ${dkimSel.length} sélecteurs usuels : les e-mails ne sont peut-être pas signés (ou utilisent un sélecteur spécifique).`, `_domainkey.${apex}`, `Sélecteurs testés : ${dkimSel.join(', ')}`, 'Signer les e-mails sortants avec DKIM et publier la clé publique dans le DNS.', 'DNS', 'CWE-290', '')
     const caa = await dns.promises.resolveCaa(apex).catch(() => [])
     if (!caa.length) add('INFO', 'Enregistrement CAA absent', 'Aucune restriction sur les autorités de certification habilitées à émettre pour ce domaine.', apex, 'Aucun enregistrement CAA', 'Publier un enregistrement CAA listant vos autorités de certification.', 'DNS', '', '')
-    col.info.dns = { spf: !!spf, dmarc: !!dmarc, caa: caa.length > 0 }
+    col.info.dns = { spf: !!spf, dmarc: !!dmarc, dkim, caa: caa.length > 0 }
   }
 
   // ===== Contrôles actifs non destructifs (autorisation ACTIVE requise) =====

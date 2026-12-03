@@ -124,6 +124,32 @@ export function Scans() {
 }
 
 // ================= CONSTAT =================
+const OWASP_SLUG: Record<string, string> = { A01: 'A01_2021-Broken_Access_Control', A02: 'A02_2021-Cryptographic_Failures', A03: 'A03_2021-Injection', A04: 'A04_2021-Insecure_Design', A05: 'A05_2021-Security_Misconfiguration', A06: 'A06_2021-Vulnerable_and_Outdated_Components', A07: 'A07_2021-Identification_and_Authentication_Failures', A08: 'A08_2021-Software_and_Data_Integrity_Failures', A09: 'A09_2021-Security_Logging_and_Monitoring_Failures', A10: 'A10_2021-Server-Side_Request_Forgery_%28SSRF%29' }
+const API_SLUG: Record<string, string> = { API1: '0xa1-broken-object-level-authorization', API2: '0xa2-broken-authentication', API3: '0xa3-broken-object-property-level-authorization', API4: '0xa4-unrestricted-resource-consumption', API5: '0xa5-broken-function-level-authorization', API6: '0xa6-unrestricted-access-to-sensitive-business-flows', API7: '0xa7-server-side-request-forgery', API8: '0xa8-security-misconfiguration', API9: '0xa9-improper-inventory-management', API10: '0xaa-unsafe-consumption-of-apis' }
+export const refLink = (ref: string) => {
+  const cwe = /^CWE-(\d+)$/i.exec(ref)
+  if (cwe) return `https://cwe.mitre.org/data/definitions/${cwe[1]}.html`
+  const ow = /^(A\d{2}):2021$/i.exec(ref)
+  if (ow && OWASP_SLUG[ow[1].toUpperCase()]) return `https://owasp.org/Top10/${OWASP_SLUG[ow[1].toUpperCase()]}/`
+  const ap = /^(API\d{1,2}):2023$/i.exec(ref)
+  if (ap && API_SLUG[ap[1].toUpperCase()]) return `https://owasp.org/API-Security/editions/2023/en/${API_SLUG[ap[1].toUpperCase()]}/`
+  return null
+}
+/** Estimation de risque (échelle 0-10 inspirée de CVSS) et impact type par catégorie. */
+const RISK: Record<string, number> = { CRITICAL: 9.3, HIGH: 7.4, MEDIUM: 5.3, LOW: 3.1, INFO: 0 }
+const IMPACT_FR: Record<string, string> = {
+  TRANSPORT: 'Interception ou altération des échanges, vol d\'identifiants en transit.', TLS: 'Affaiblissement du chiffrement, attaques connues sur les protocoles anciens.', HEADERS: 'Clickjacking, détournement MIME, fuite de référents ; l\'impact d\'une XSS n\'est pas limité.', COOKIES: 'Vol ou fixation de session par script ou en transit.', AUTH: 'Contournement ou affaiblissement de l\'authentification, capture d\'identifiants.', CSRF: 'Exécution d\'actions à l\'insu d\'un utilisateur connecté.', INJECTION: 'Exécution de script dans le navigateur des utilisateurs ou accès à la base de données.', EXPOSURE: 'Accès à des secrets, du code source ou des fichiers de configuration.', DISCLOSURE: 'Informations facilitant la préparation d\'une attaque ciblée.', DNS: 'Usurpation du domaine par e-mail, émission de certificats frauduleux.', CORS: 'Lecture de réponses authentifiées depuis un site tiers.', CONFIG: 'Abus de fonctions ou méthodes non nécessaires.', REDIRECT: 'Hameçonnage crédible portant le domaine légitime.', SUPPLYCHAIN: 'Injection de code via un script tiers compromis.', DEPENDENCIES: 'Exploitation de vulnérabilités publiées dans un composant.', CONTENT: 'Manipulation de l\'onglet d\'origine.', GOVERNANCE: 'Vulnérabilités signalées tardivement ou pas du tout.', API: 'Accès non autorisé à des données ou fonctions de l\'API.', PERFORMANCE: 'Dégradation du service sous charge.',
+}
+export const EFFORT_FR: Record<string, string> = { HEADERS: 'faible · configuration serveur', COOKIES: 'faible · attributs de cookie', TLS: 'faible à moyen · configuration TLS', TRANSPORT: 'moyen · HTTPS et redirections', DNS: 'faible · enregistrements DNS', GOVERNANCE: 'faible · fichier à publier', DISCLOSURE: 'faible · configuration', EXPOSURE: 'moyen · retrait et rotation des secrets', DEPENDENCIES: 'moyen · mise à jour', SUPPLYCHAIN: 'faible · attribut integrity', CSRF: 'moyen · jeton par formulaire', AUTH: 'moyen à élevé · code applicatif', INJECTION: 'élevé · code applicatif', CORS: 'faible · liste blanche', REDIRECT: 'moyen · validation', CONFIG: 'faible · configuration', API: 'moyen · code applicatif', CONTENT: 'faible · attribut rel' }
+function Recommendation({ text }: { text: string }) {
+  const [reco, fix] = text.split(/\n\nExemple de configuration :\n/)
+  return (
+    <>
+      <div>{reco}</div>
+      {fix && <div className="fixbox"><div className="row between"><b className="small">Exemple de configuration</b><CopyBtn text={fix} label="Copier" /></div><pre>{fix}</pre></div>}
+    </>
+  )
+}
 export function FindingCard({ f, children, members, onChange }: { f: any; children?: React.ReactNode; members?: any[]; onChange?: () => void }) {
   const can = useCan()
   const [open, setOpen] = useState(false)
@@ -143,8 +169,9 @@ export function FindingCard({ f, children, members, onChange }: { f: any; childr
             <dt>Description</dt><dd>{f.description}</dd>
             <dt>Ressource</dt><dd className="mono">{f.resource}</dd>
             <dt>Preuve</dt><dd className="mono">{f.evidence}</dd>
-            <dt>Recommandation</dt><dd>{f.recommendation}</dd>
-            {(f.cwe || f.owasp) && <><dt>Références</dt><dd>{[f.cwe, f.owasp].filter(Boolean).join(' · ')}</dd></>}
+            <dt>Recommandation</dt><dd><Recommendation text={f.recommendation} /></dd>
+            <dt>Risque estimé</dt><dd><span className={`badge sev ${f.severity}`}>{RISK[f.severity]?.toFixed(1) ?? '—'} / 10</span>{IMPACT_FR[f.category] && <span className="small" style={{ marginLeft: 8 }}>{IMPACT_FR[f.category]}</span>}{EFFORT_FR[f.category] && <div className="muted small">Effort de correction : {EFFORT_FR[f.category]}</div>}</dd>
+            {(f.cwe || f.owasp) && <><dt>Références</dt><dd>{[f.cwe, f.owasp].filter(Boolean).map((ref: string) => { const href = refLink(ref); return href ? <a key={ref} href={href} target="_blank" rel="noopener noreferrer" style={{ marginRight: 10 }}>{ref} ↗</a> : <span key={ref} style={{ marginRight: 10 }}>{ref}</span> })}</dd></>}
             {f.note && <><dt>Note</dt><dd>{f.note}</dd></>}
             <dt>Historique</dt><dd className="small muted">Première détection le {fmt(f.firstSeenAt)} · {f.occurrences} occurrence(s)</dd>
           </dl>
@@ -183,6 +210,87 @@ export function FindingCard({ f, children, members, onChange }: { f: any; childr
   )
 }
 
+// ================= ANALYSE DÉTAILLÉE DE LA SÉCURITÉ =================
+const STATE_CLS: Record<string, string> = { OK: 'ok', ABSENT: 'bad', FAIBLE: 'bad', PARTIEL: 'warn', INFO: '', 'N/A': '' }
+const yn = (v: any) => (v ? <span className="badge ok">oui</span> : <span className="badge bad">non</span>)
+function SecurityAnalysis({ info, inconclusive }: { info: any; inconclusive?: number }) {
+  const tls = info.tls, sf = info.surface ?? {}, pages: any[] = info.pages ?? [], cov = info.coverage
+  const analyzed = pages.filter((p) => !p.skipped)
+  return (
+    <>
+      <div className="grid g5">
+        <div className="stat"><b>{info.headers.filter((x: any) => x.state === 'OK').length}<span>/{info.headers.length}</span></b><span>En-têtes conformes</span></div>
+        <div className="stat"><b>{analyzed.length}</b><span>Pages analysées{cov?.pagesFound != null && <small className="muted"> · {cov.pagesFound + 1} trouvées</small>}</span></div>
+        <div className="stat"><b style={{ color: (sf.cookies ?? []).some((c: any) => !c.secure || !c.httpOnly || !c.sameSite) ? 'var(--high)' : undefined }}>{(sf.cookies ?? []).length}</b><span>Cookies posés{(sf.cookies ?? []).length > 0 && <small className="muted"> · {(sf.cookies ?? []).filter((c: any) => !c.secure || !c.httpOnly || !c.sameSite).length} incomplet(s)</small>}</span></div>
+        <div className="stat"><b>{analyzed.reduce((a, p) => a + (p.forms ?? 0), 0)}</b><span>Formulaires{analyzed.some((p) => p.login) && <small className="muted"> · dont connexion</small>}</span></div>
+        <div className="stat"><b>{(sf.scriptHosts ?? []).length}</b><span>Domaines de scripts tiers</span></div>
+      </div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Transport et chiffrement</h2>
+        {tls ? (
+          <dl className="kv">
+            <dt>Certificat</dt><dd>{tls.subject ?? '—'} · émis par {tls.issuer ?? '—'} · {tls.authorized ? <span className="badge ok">valide</span> : <span className="badge bad">non valide ({tls.error})</span>}{tls.daysLeft != null && <> · expire dans <b>{tls.daysLeft}</b> jour(s)</>}</dd>
+            <dt>Protocole négocié</dt><dd>{tls.protocol ?? '—'} · {tls.cipher ?? '—'}{tls.curve ? ` · ${tls.curve}` : tls.bits ? ` · RSA ${tls.bits} bits` : ''}</dd>
+            <dt>TLS 1.3</dt><dd>{tls.tls13 == null ? <span className="muted">non évalué</span> : yn(tls.tls13)}</dd>
+            <dt>HTTP/2 (ALPN)</dt><dd>{tls.alpn ?? <span className="muted">non évalué</span>}</dd>
+            <dt>HSTS</dt><dd>{sf.hsts?.present ? <>présent · max-age={sf.hsts.maxAge}{sf.hsts.includeSubDomains && ' · includeSubDomains'}{sf.hsts.preload && ' · preload'}</> : <span className="badge bad">absent</span>}</dd>
+          </dl>
+        ) : <p className="muted">{info.tlsError ? `Sonde TLS en échec : ${info.tlsError}` : info.finalUrl?.startsWith('http:') ? 'Site servi en HTTP : aucun chiffrement.' : 'Non évalué.'}</p>}
+      </div>
+      <div className="card">
+        <h2>En-têtes de sécurité (page principale)</h2>
+        <div className="tablewrap"><table>
+          <thead><tr><th>En-tête</th><th>État</th><th>Valeur</th><th>Analyse</th></tr></thead>
+          <tbody>{info.headers.map((x: any) => <tr key={x.name}><td className="mono">{x.name}</td><td><span className={`badge ${STATE_CLS[x.state] ?? ''}`}>{x.state}</span></td><td className="mono small">{x.value ?? <span className="muted">—</span>}</td><td className="small">{x.note}</td></tr>)}</tbody>
+        </table></div>
+      </div>
+      {(sf.cookies ?? []).length > 0 && (
+        <div className="card">
+          <h2>Cookies</h2>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Cookie</th><th>Rôle</th><th>Secure</th><th>HttpOnly</th><th>SameSite</th></tr></thead>
+            <tbody>{sf.cookies.map((c: any) => <tr key={c.name}><td className="mono">{c.name}</td><td>{c.session ? <span className="badge run">session / jeton</span> : <span className="muted">autre</span>}</td><td>{yn(c.secure)}</td><td>{yn(c.httpOnly)}</td><td>{c.sameSite ? <span className="badge ok">{c.sameSite}</span> : <span className="badge bad">absent</span>}</td></tr>)}</tbody>
+          </table></div>
+        </div>
+      )}
+      {pages.length > 0 && (
+        <div className="card">
+          <h2>Pages analysées</h2>
+          <p className="muted small">Cohérence des protections sur les pages internes accessibles depuis la page principale (lecture seule, dans le périmètre déclaré). Le profil approfondi analyse jusqu'à 20 pages.</p>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Page</th><th>HTTP</th><th>CSP</th><th>Anti-clickjacking</th><th>HSTS</th><th>Formulaires</th><th>Cookies</th><th>Scripts tiers sans SRI</th></tr></thead>
+            <tbody>{pages.map((p) => <tr key={p.url}><td className="mono small">{p.url.replace(/^https?:\/\/[^/]+/, '') || '/'}{p.main && <span className="badge" style={{ marginLeft: 6 }}>principale</span>}</td><td>{p.status}</td>{p.skipped ? <td colSpan={6} className="muted small">ignorée (erreur ou contenu non HTML)</td> : <><td>{yn(p.csp)}</td><td>{yn(p.xfo)}</td><td>{yn(p.hsts)}</td><td>{p.forms}{p.login && <span className="badge warn" style={{ marginLeft: 6 }}>connexion</span>}</td><td>{p.cookies}</td><td>{p.extScripts ? <span className="badge warn">{p.extScripts}</span> : 0}</td></>}</tr>)}</tbody>
+          </table></div>
+        </div>
+      )}
+      <div className="grid g2">
+        <div className="card">
+          <h2>Surface et technologies</h2>
+          <dl className="kv">
+            <dt>Technologies détectées</dt><dd>{(sf.technologies ?? []).length ? sf.technologies.join(', ') : <span className="muted">aucune signature reconnue</span>}</dd>
+            <dt>Chemins internes repérés</dt><dd>{sf.pathCount ?? 0}{sf.params ? ` · ${sf.params} paramètre(s) d'URL` : ''}</dd>
+            <dt>Points d'entrée (connexion, administration…)</dt><dd>{(sf.auth?.entryPoints ?? []).length ? <span className="mono small">{sf.auth.entryPoints.join('  ·  ')}</span> : <span className="muted">aucun repéré</span>}</dd>
+            <dt>Scripts tiers</dt><dd>{(sf.scriptHosts ?? []).length ? sf.scriptHosts.join(', ') : <span className="muted">aucun</span>}</dd>
+            <dt>Iframes tierces</dt><dd>{(sf.iframeHosts ?? []).length ? sf.iframeHosts.join(', ') : <span className="muted">aucune</span>}</dd>
+            <dt>Hôtes externes liés</dt><dd>{(sf.externalHosts ?? []).length ? sf.externalHosts.slice(0, 12).join(', ') : <span className="muted">aucun</span>}</dd>
+          </dl>
+        </div>
+        <div className="card">
+          <h2>Couverture de l'analyse</h2>
+          <dl className="kv">
+            <dt>Profil</dt><dd>{cov?.profile ?? '—'}</dd>
+            <dt>Contrôles</dt><dd>{cov?.active ? 'passifs et actifs non destructifs' : <>passifs uniquement <span className="muted small">(déclarez le périmètre « contrôles actifs » pour couvrir CORS, réflexion, erreurs SQL, redirections)</span></>}</dd>
+            <dt>Pages</dt><dd>{analyzed.length} analysée(s){cov?.pagesFound != null && ` sur ${cov.pagesFound + 1} trouvée(s)`}</dd>
+            <dt>Non concluants</dt><dd>{inconclusive ? <span className="badge warn">{inconclusive} contrôle(s) sans réponse</span> : <span className="badge ok">0</span>}</dd>
+            {info.dns && <><dt>DNS</dt><dd>SPF {yn(info.dns.spf)} DMARC {yn(info.dns.dmarc)} CAA {yn(info.dns.caa)}</dd></>}
+            <dt>security.txt</dt><dd>{yn(info.securityTxt)}</dd>
+          </dl>
+        </div>
+      </div>
+    </>
+  )
+}
+
 // ================= DÉTAIL D'UN AUDIT =================
 export function ScanDetail() {
   const { id } = useParams()
@@ -212,6 +320,7 @@ export function ScanDetail() {
     ...(s.metrics.length ? [{ id: 'perf', label: 'Performance' }] : []),
     ...(Object.keys(shots).length ? [{ id: 'shots', label: 'Captures' }] : []),
     ...(s.comparison ? [{ id: 'compare', label: 'Comparaison' }] : []),
+    ...(sum.security?.info?.headers?.length ? [{ id: 'security', label: 'Analyse sécurité' }] : []),
   ]
   return (
     <>
@@ -264,6 +373,7 @@ export function ScanDetail() {
           )}
         </>
       )}
+      {tab === 'security' && <SecurityAnalysis info={sum.security.info} inconclusive={sum.security.inconclusive} />}
       {tab === 'findings' && (
         <>
           {['SECURITY', 'API', 'QA', 'PERFORMANCE'].map((m) => {
@@ -349,10 +459,16 @@ export function Findings() {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(params.get('open') === 'true')
   const [mine, setMine] = useState(false)
-  const { data, error, reload } = useLoad<any[]>(() => api(`/findings?severity=${severity}&status=${status}&module=${module}&q=${encodeURIComponent(q)}&open=${open}${mine ? '&assignee=me' : ''}`), [severity, status, module, q, open, mine])
+  const [category, setCategory] = useState('')
+  const [view, setView] = useState<'list' | 'category' | 'plan'>('list')
+  const { data: raw, error, reload } = useLoad<any[]>(() => api(`/findings?severity=${severity}&status=${status}&module=${module}&q=${encodeURIComponent(q)}&open=${open}${mine ? '&assignee=me' : ''}`), [severity, status, module, q, open, mine])
   const stats = useLoad<any>(() => api('/findings/stats'))
   const members = useLoad<any[]>(() => api('/members'))
   const refresh = () => { reload(); stats.reload() }
+  const data = raw ? (category ? raw.filter((f) => f.category === category) : raw) : raw
+  const categories = raw ? [...new Set(raw.map((f) => f.category).filter(Boolean))].sort() as string[] : []
+  const byCat = data ? categories.map((c) => ({ c, list: data.filter((f) => f.category === c) })).filter((g) => g.list.length) : []
+  const plan = data ? [...data].sort((a, b) => SEVS.indexOf(a.severity) - SEVS.indexOf(b.severity) || (a.category ?? '').localeCompare(b.category ?? '')) : []
   return (
     <>
       <PageHead title="Vulnérabilités" sub="Suivi des constats : Détectée → Confirmée → Assignée → En cours → Corrigée → Retestée → Clôturée. Un même constat est regroupé entre les audits.">
@@ -360,22 +476,44 @@ export function Findings() {
         <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Filtrer par gravité"><option value="">Toutes les gravités</option>{SEVS.map((s) => <option key={s} value={s}>{SEV_FR[s]}</option>)}</select>
         <select value={status} onChange={(e) => { setStatus(e.target.value); if (e.target.value) { setOpen(false); setParams({}) } }} aria-label="Filtrer par statut"><option value="">Tous les statuts</option>{Object.keys(STATUS_FR).map((s) => <option key={s} value={s}>{STATUS_FR[s]}</option>)}</select>
         <select value={module} onChange={(e) => setModule(e.target.value)} aria-label="Module"><option value="">Tous les modules</option>{Object.keys(MODULE_FR).map((m) => <option key={m} value={m}>{MODULE_FR[m]}</option>)}</select>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie"><option value="">Toutes les catégories</option>{categories.map((c) => <option key={c} value={c}>{CATEGORY_FR[c] ?? c}</option>)}</select>
         <label className="chk"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />Ouverts seulement</label>
         <label className="chk"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Assignés à moi</label>
       </PageHead>
+      <Tabs value={view} onChange={(v) => setView(v as any)} tabs={[{ id: 'list', label: 'Liste' }, { id: 'category', label: 'Par catégorie' }, { id: 'plan', label: 'Plan de correction' }]} />
       {stats.data && (
         <div className="grid g5" style={{ marginBottom: 16 }}>
           {SEVS.map((s) => <div className="stat" key={s}><b style={{ color: `var(--${SEV_VAR[s]})` }}>{stats.data.bySeverity[s] ?? 0}</b><span>{SEV_FR[s]} ouvert(s)</span></div>)}
         </div>
       )}
       <Err msg={error} />
-      {!data ? <div className="card"><Skeleton kind="table" n={6} /></div> : data.length === 0 ? <div className="card"><Empty icon="check">Aucune vulnérabilité ne correspond à ces critères.</Empty></div> : data.map((f) => (
+      {stats.data?.byCategory && Object.keys(stats.data.byCategory).length > 0 && view !== 'plan' && (
+        <div className="card">
+          <h2>Répartition des constats ouverts par catégorie</h2>
+          <HBars items={Object.entries(stats.data.byCategory).sort((a: any, b: any) => b[1] - a[1]).slice(0, 8).map(([c, n]: any) => ({ label: CATEGORY_FR[c] ?? c, value: n, color: 'var(--accent)' }))} />
+        </div>
+      )}
+      {!data ? <div className="card"><Skeleton kind="table" n={6} /></div> : data.length === 0 ? <div className="card"><Empty icon="check">Aucune vulnérabilité ne correspond à ces critères.</Empty></div> : view === 'list' ? data.map((f) => (
         <FindingCard key={f.id} f={f} members={members.data ?? []} onChange={refresh}>
           <div className="row" style={{ marginTop: 8 }}>
             <span className="muted small">{f.application} · détecté le {fmtDate(f.createdAt)} · <Link to={`/app/scans/${f.scanId}`}>voir l'audit</Link></span>
           </div>
         </FindingCard>
-      ))}
+      )) : view === 'category' ? byCat.map((g) => (
+        <div className="card" key={g.c}>
+          <div className="row between"><h2>{CATEGORY_FR[g.c] ?? g.c} <span className="badge">{g.list.length}</span></h2><span className="muted small">{IMPACT_FR[g.c]}</span></div>
+          {g.list.map((f) => <FindingCard key={f.id} f={f} members={members.data ?? []} onChange={refresh}><div className="row" style={{ marginTop: 8 }}><span className="muted small">{f.application} · <Link to={`/app/scans/${f.scanId}`}>voir l'audit</Link></span></div></FindingCard>)}
+        </div>
+      )) : (
+        <div className="card">
+          <h2>Plan de correction</h2>
+          <p className="muted small">Ordre de traitement conseillé : gravité décroissante, puis regroupement par type de correction pour traiter en une fois les constats de même nature. L'effort est une estimation indicative.</p>
+          <div className="tablewrap"><table>
+            <thead><tr><th>#</th><th>Gravité</th><th>Constat</th><th>Application</th><th>Catégorie</th><th>Effort</th><th>Statut</th><th></th></tr></thead>
+            <tbody>{plan.map((f, i) => <tr key={f.id}><td className="muted">{i + 1}</td><td><Sev s={f.severity} /></td><td><b>{f.title}</b><div className="muted small mono">{f.resource}</div></td><td className="small">{f.application}</td><td className="small">{CATEGORY_FR[f.category] ?? f.category}</td><td className="small">{EFFORT_FR[f.category] ?? '—'}</td><td><span className="badge">{STATUS_FR[f.status]}</span></td><td><Link className="small" to={`/app/scans/${f.scanId}`}>audit</Link></td></tr>)}</tbody>
+          </table></div>
+        </div>
+      )}
     </>
   )
 }

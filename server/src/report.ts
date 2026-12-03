@@ -209,6 +209,34 @@ export async function buildPdf(scan: any, orgName: string): Promise<Buffer> {
     doc.fontSize(10)
   }
 
+  // --- Analyse détaillée de la sécurité ---
+  const si = s.security?.info
+  if (si && (si.headers?.length || si.pages?.length)) {
+    h2('Analyse détaillée de la sécurité')
+    if (si.tls) kv('TLS', `${si.tls.protocol ?? '-'} / ${si.tls.cipher ?? '-'} - certificat ${si.tls.authorized ? 'valide' : 'NON VALIDE'}${si.tls.daysLeft != null ? `, expire dans ${si.tls.daysLeft} jour(s)` : ''}${si.tls.tls13 != null ? ` - TLS 1.3 : ${si.tls.tls13 ? 'oui' : 'non'}` : ''}${si.tls.alpn ? ` - ALPN ${si.tls.alpn}` : ''}`)
+    if (si.headers?.length) {
+      doc.moveDown(0.4).font('Helvetica-Bold').fontSize(10.5).fillColor(INK).text('En-têtes de sécurité de la page principale').fontSize(10).fillColor(TEXT)
+      for (const x of si.headers) {
+        if (doc.y > 740) doc.addPage()
+        const color = x.state === 'OK' ? '#15803d' : x.state === 'ABSENT' || x.state === 'FAIBLE' ? '#b91c1c' : x.state === 'PARTIEL' ? '#a16207' : MUTED
+        doc.font('Helvetica-Bold').fillColor(color).fontSize(9.5).text(safe(x.state.padEnd(8)), { continued: true }).fillColor(TEXT).text(safe(`${x.name} - ${x.note}${x.value ? ` (${x.value})` : ''}`))
+      }
+      doc.font('Helvetica').fontSize(10)
+    }
+    if (si.surface?.cookies?.length) kv('Cookies', si.surface.cookies.map((c: any) => `${c.name} [${[c.secure && 'Secure', c.httpOnly && 'HttpOnly', c.sameSite && `SameSite=${c.sameSite}`].filter(Boolean).join(', ') || 'aucun attribut'}]`).join(' ; '))
+    if (si.surface?.technologies?.length) kv('Technologies détectées', si.surface.technologies.join(', '))
+    if (si.surface?.scriptHosts?.length) kv('Scripts tiers', si.surface.scriptHosts.join(', '))
+    if (si.pages?.length) {
+      doc.moveDown(0.4).font('Helvetica-Bold').fontSize(10.5).fillColor(INK).text(safe(`Pages analysées (${si.pages.filter((p: any) => !p.skipped).length} sur ${si.coverage?.pagesFound != null ? si.coverage.pagesFound + 1 : si.pages.length} trouvées)`)).fontSize(9.5).fillColor(TEXT).font('Helvetica')
+      for (const p of si.pages) {
+        if (doc.y > 740) doc.addPage()
+        para(p.skipped ? `${p.url} - HTTP ${p.status} (ignorée)` : `${p.url} - HTTP ${p.status} - CSP ${p.csp ? 'oui' : 'non'}, anti-clickjacking ${p.xfo ? 'oui' : 'non'}, HSTS ${p.hsts ? 'oui' : 'non'}, ${p.forms} formulaire(s)${p.login ? ' dont connexion' : ''}, ${p.cookies} cookie(s), ${p.extScripts} script(s) tiers sans SRI`, TEXT, 9)
+      }
+      doc.fontSize(10)
+    }
+    if (si.coverage) para(`Couverture : profil ${si.coverage.profile}, contrôles ${si.coverage.active ? 'passifs et actifs non destructifs' : 'passifs uniquement'}${s.security.inconclusive ? `, ${s.security.inconclusive} contrôle(s) non concluant(s)` : ''}.`, MUTED, 9)
+  }
+
   // --- Tests ---
   const groups = [...new Set(scan.testResults.map((t: any) => t.group))] as string[]
   if (scan.testResults.length) {
