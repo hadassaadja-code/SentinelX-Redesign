@@ -1,3 +1,4 @@
+import { t, useLang, LANG_LABEL } from './i18n'
 import React, { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
@@ -21,7 +22,7 @@ export function Notifications() {
   }
   return (
     <>
-      <PageHead title="Notifications" sub="Audits terminés, vulnérabilités critiques ou élevées, baisse du score de sécurité, dérive des protections relevée par le monitoring, indisponibilités, certificats, quotas et abonnement.">
+      <PageHead title="Notifications" sub="Audits terminés, vulnérabilités critiques ou élevées, baisse du score de sécurité, dérive des protections relevée par le monitoring, audits de serveurs, indisponibilités, certificats, quotas et abonnement.">
         <button className="btn ghost" onClick={readAll}>Tout marquer comme lu</button>
       </PageHead>
       <Err msg={error || act.error} />
@@ -151,7 +152,7 @@ export function Members() {
 // ================= ABONNEMENT =================
 export function Billing() {
   const can = useCan()
-  const { reload: reloadMe } = useAuth()
+  const { me, reload: reloadMe } = useAuth()
   const [params] = useSearchParams()
   const { data, error, reload } = useLoad<any>(() => api('/billing'))
   const act = useAction()
@@ -183,6 +184,7 @@ export function Billing() {
       <Err msg={error || act.error} />
       {params.get('checkout') === 'success' && <Ok msg="Paiement confirmé. Votre formule sera mise à jour dès réception de la confirmation du fournisseur de paiement." />}
       {params.get('checkout') === 'cancel' && <div className="note">Paiement annulé : votre formule reste inchangée.</div>}
+      {me.features?.enforceQuotas === false && <div className="note small">Mode développement : les quotas de la formule (applications, serveurs, membres, audits) ne sont pas appliqués. Ils seront activés en production.</div>}
       {data.mode === 'demo' && <div className="note">Mode démonstration : le changement de formule est immédiat et sans paiement. Configurez STRIPE_SECRET_KEY pour activer la facturation réelle.</div>}
       {data.overrides.length > 0 && <div className="note">Quotas personnalisés par le Super Administrateur : {data.overrides.join(', ')}.</div>}
       <div className="card">
@@ -257,7 +259,8 @@ export function Settings() {
               <button className="btn" disabled={prof.busy}>Enregistrer</button>
             </div>
             <p className="muted small" style={{ marginTop: 10 }}>{me.user.email} {me.user.emailVerified ? <span className="badge ok">confirmé</span> : <span className="badge bad">non confirmé</span>}</p>
-            <label className="f" style={{ maxWidth: 260 }}>Thème de l'interface
+            <LangSelect />
+            <label className="f" style={{ maxWidth: 260 }}>{t("Thème de l'interface")}
               <select value={theme} onChange={(e) => setTheme(e.target.value)}>
                 {THEMES.map((t) => <option key={t} value={t}>{THEME_FR[t]}</option>)}
               </select>
@@ -422,4 +425,9 @@ function AuditLogs() {
       )}
     </div>
   )
+}
+
+function LangSelect() {
+  const { lang, setLang } = useLang()
+  return <label className="f" style={{ maxWidth: 260 }}>{t("Langue de l'interface")}<select value={lang} onChange={(e) => setLang(e.target.value as any)}>{(Object.keys(LANG_LABEL) as Array<'fr' | 'en'>).map((l) => <option key={l} value={l}>{LANG_LABEL[l]}</option>)}</select></label>
 }

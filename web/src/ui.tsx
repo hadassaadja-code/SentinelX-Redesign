@@ -1,13 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, ROLE_FR, SEV_FR } from './api'
 import { FooterLight } from './Footer'
 import { PageTransition } from './motion'
+import { t, useLang } from './i18n'
 
 // ---------- Icônes (traits, 24x24) ----------
 const PATHS: Record<string, string> = {
   dashboard: 'M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  server: 'M4 4h16a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 14h16a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM7 7h.01M7 17h.01',
   radar: 'M12 2a10 10 0 1 0 10 10M12 6a6 6 0 1 0 6 6M12 10a2 2 0 1 0 2 2M12 12l7-7',
   bug: 'M8 2l1.5 2M16 2l-1.5 2M12 20a6 6 0 0 0 6-6v-3a6 6 0 0 0-12 0v3a6 6 0 0 0 6 6zM3 13h3M18 13h3M4 20l3-2M20 20l-3-2M4 6l3 2M20 6l-3 2M12 20V8',
   activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
@@ -179,7 +182,7 @@ export const Err = ({ msg }: { msg?: string }) => (msg ? <div className="err" ro
 export const Ok = ({ msg }: { msg?: string }) => (msg ? <div className="note ok" role="status"><Icon name="check" /><span>{msg}</span></div> : null)
 export const Sev = ({ s }: { s: string }) => <span className={`badge sev ${s}`}>{SEV_FR[s] ?? s}</span>
 export const Empty = ({ children, icon = 'inbox', action }: { children: React.ReactNode; icon?: string; action?: React.ReactNode }) => <div className="empty"><Icon name={icon} /><div>{children}</div>{action && <div className="empty-action">{action}</div>}</div>
-export const Loading = ({ label = 'Chargement…' }: { label?: string }) => <div className="empty" role="status"><span className="spin" />{label}</div>
+export const Loading = ({ label = 'Chargement…' }: { label?: string }) => <div className="empty" role="status"><span className="spin" />{t(label)}</div>
 /** Squelette de chargement : lignes, cartes ou tableau. */
 export function Skeleton({ kind = 'lines', n = 4 }: { kind?: 'lines' | 'cards' | 'table'; n?: number }) {
   if (kind === 'cards') return <div className="skel cards" aria-busy="true">{Array.from({ length: n }, (_, i) => <i key={i} />)}</div>
@@ -224,12 +227,30 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     document.body.style.overflow = 'hidden'
     return () => { window.removeEventListener('keydown', h); document.body.style.overflow = '' }
   }, [onClose])
-  return (
+  // Rendu dans <body> : la fenêtre s'affiche au-dessus de toute la page, indépendamment du cadre qui l'a ouverte
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
         <div className="row between" style={{ marginBottom: 12 }}><h2 style={{ margin: 0 }}>{title}</h2><button className="iconbtn" onClick={onClose} aria-label="Fermer"><Icon name="x" /></button></div>
         {children}
       </div>
+    </div>,
+    document.body,
+  )
+}
+/** Aide contextuelle : icône « i » avec infobulle, lisible au survol et au clavier. */
+export const Help = ({ text }: { text: string }) => <span className="help" tabIndex={0} role="note" aria-label={text} data-tip={text}><Icon name="info" /></span>
+/** Fil d'étapes : guide l'utilisateur dans un parcours (créer, autoriser, auditer…). */
+export function Guide({ steps, title }: { steps: Array<{ label: string; done: boolean; hint?: string }>; title?: string }) {
+  const current = steps.findIndex((s) => !s.done)
+  return (
+    <div className="guide" role="group" aria-label={title ?? 'Étapes'}>
+      {title && <b className="guide-title">{title}</b>}
+      <ol>
+        {steps.map((s, i) => <li key={s.label} className={s.done ? 'done' : i === current ? 'current' : ''}><span className="n">{s.done ? <Icon name="check" size={12} /> : i + 1}</span><span>{s.label}</span></li>)}
+      </ol>
+      {current >= 0 && steps[current].hint && <p className="guide-hint"><Icon name="info" />{steps[current].hint}</p>}
+      {current < 0 && <p className="guide-hint ok"><Icon name="check" />{t('Parcours terminé : toutes les étapes sont faites.')}</p>}
     </div>
   )
 }
@@ -251,13 +272,14 @@ export function DevLinks({ links }: { links?: Record<string, string> }) {
 // ---------- Coquille de l'espace de travail ----------
 const NAV = [
   { group: null, items: [{ to: '/app', label: 'Tableau de bord', icon: 'dashboard', end: true }] },
-  { group: 'Périmètre', items: [{ to: '/app/projects', label: 'Projets et applications', icon: 'folder' }] },
+  { group: 'Périmètre', items: [{ to: '/app/projects', label: 'Projets et applications', icon: 'folder' }, { to: '/app/servers', label: 'Serveurs', icon: 'server' }] },
   { group: 'Audits', items: [{ to: '/app/scans', label: "Campagnes d'audit", icon: 'radar' }, { to: '/app/findings', label: 'Vulnérabilités', icon: 'bug' }, { to: '/app/monitoring', label: 'Monitoring', icon: 'activity' }, { to: '/app/reports', label: 'Rapports', icon: 'file' }] },
-  { group: 'Organisation', items: [{ to: '/app/notifications', label: 'Notifications', icon: 'bell', badge: true }, { to: '/app/members', label: 'Membres et rôles', icon: 'users' }, { to: '/app/billing', label: 'Abonnement', icon: 'card' }, { to: '/app/settings', label: 'Paramètres', icon: 'settings' }] },
+  { group: 'Organisation', items: [{ to: '/app/notifications', label: 'Notifications', icon: 'bell', badge: true }, { to: '/app/members', label: 'Membres et rôles', icon: 'users' }, { to: '/app/billing', label: 'Abonnement', icon: 'card' }, { to: '/app/settings', label: 'Paramètres', icon: 'settings' }, { to: '/app/help', label: 'Aide', icon: 'info' }] },
 ]
 export function Shell() {
   const { me, loading, reload } = useAuth()
   const [theme, toggle] = useTheme()
+  const { lang, setLang } = useLang()
   const nav = useNavigate()
   const loc = useLocation()
   const [open, setOpen] = useState(false)
@@ -278,9 +300,9 @@ export function Shell() {
   if (me.mfaRequired) return <Navigate to="/app/settings?mfa=required" replace />
   if (!me.org) return <Navigate to="/no-organization" replace />
   const item = (it: any) => (
-    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => 'nav' + (isActive ? ' active' : '')} data-tip={it.label}>
+    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => 'nav' + (isActive ? ' active' : '')} data-tip={t(it.label)}>
       <Icon name={it.icon} />
-      <span className="lbl">{it.label}</span>
+      <span className="lbl">{t(it.label)}</span>
       {it.badge && me.unread > 0 && <span className="pill">{me.unread}</span>}
     </NavLink>
   )
@@ -311,7 +333,7 @@ export function Shell() {
         )}
         {NAV.map((g, i) => (
           <React.Fragment key={i}>
-            {g.group && <div className="navgroup">{g.group}</div>}
+            {g.group && <div className="navgroup">{t(g.group)}</div>}
             {g.items.map(item)}
           </React.Fragment>
         ))}
@@ -333,31 +355,33 @@ export function Shell() {
         </div>
       </aside>
       <div style={{ minWidth: 0 }}>
-        <header className={'topbar' + (scrolled ? ' scrolled' : '')}>
+        <header className={'topbar' + (scrolled ? ' scrolled' : '') + (loc.pathname === '/app' ? ' pinned' : '')}>
           <button className="iconbtn menu" onClick={() => setOpen(true)} aria-label="Ouvrir le menu"><Icon name="menu" /></button>
           <Brand to="/app" />
-          <div className="topbar-title">{section}<small>{me.org.name}</small></div>
+          <div className="topbar-title">{t(section)}<small>{me.org.name}</small></div>
           <div className="topbar-actions">
-            <button className="iconbtn theme" onClick={toggle} title={`Thème : ${THEME_FR[theme]} (cliquer pour changer)`} aria-label="Changer de thème"><Icon name={themeIcon(theme)} /></button>
+            <button className="iconbtn lang" onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')} title={t('Changer de langue') + ` (${lang === 'fr' ? 'English' : 'Français'})`} aria-label={t('Changer de langue')}><span className="langcode">{lang === 'fr' ? 'EN' : 'FR'}</span></button>
+            <Link to="/app/help" className="iconbtn help-link" title={t('Aide')} aria-label={t('Aide')}><Icon name="info" /></Link>
+            <button className="iconbtn theme" onClick={toggle} title={t(`Thème : ${THEME_FR[theme]} (cliquer pour changer)`)} aria-label={t('Changer de thème')}><Icon name={themeIcon(theme)} /></button>
             <Link to="/app/notifications" className="iconbtn" aria-label="Notifications" title="Notifications"><Icon name="bell" />{me.unread > 0 && <span className="pill">{me.unread}</span>}</Link>
             <Link to="/app/settings" className="userchip" title="Mon compte">
               <span className="avatar">{initials}</span>
               <span className="who"><b>{me.user.name}</b><small>{ROLE_FR[me.role]}</small></span>
             </Link>
-            <button className="iconbtn" onClick={logout} title="Déconnexion" aria-label="Déconnexion"><Icon name="logout" /></button>
+            <button className="iconbtn" onClick={logout} title={t('Déconnexion')} aria-label={t('Déconnexion')}><Icon name="logout" /></button>
           </div>
         </header>
         <main className="main" ref={mainRef}>
           {!me.user.emailVerified && (
             <div className="note warn slim">
               <div className="row between">
-                <span className="row" style={{ gap: 8 }}><Icon name="mail" /><span>Adresse e-mail non confirmée : certaines notifications ne seront pas envoyées.</span></span>
-                <button className="btn sm ghost" onClick={async () => { const r = await api('/auth/verify-email/send', { method: 'POST' }); setVerifyLinks(r.devLinks ?? null); if (!r.devLinks) toast.success('E-mail de confirmation envoyé.') }}>Renvoyer le lien</button>
+                <span className="row" style={{ gap: 8 }}><Icon name="mail" /><span>{t('Adresse e-mail non confirmée : certaines notifications ne seront pas envoyées.')}</span></span>
+                <button className="btn sm ghost" onClick={async () => { const r = await api('/auth/verify-email/send', { method: 'POST' }); setVerifyLinks(r.devLinks ?? null); if (!r.devLinks) toast.success('E-mail de confirmation envoyé.') }}>{t('Renvoyer le lien')}</button>
               </div>
               {verifyLinks && <div style={{ marginTop: 8 }}><DevLinks links={verifyLinks} /></div>}
             </div>
           )}
-          {me.org.status === 'SUSPENDED' && <Err msg="Cette organisation est suspendue." />}
+          {me.org.status === 'SUSPENDED' && <Err msg={t('Cette organisation est suspendue.')} />}
           <PageTransition><Outlet /></PageTransition>
           <FooterLight />
         </main>

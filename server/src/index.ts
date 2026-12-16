@@ -13,6 +13,7 @@ import { rateLimit } from './security.js'
 import authRoutes from './routes/auth.js'
 import orgRoutes from './routes/org.js'
 import scanRoutes from './routes/scans.js'
+import serverRoutes from './routes/servers.js'
 import monitoringRoutes from './routes/monitoring.js'
 import adminRoutes from './routes/admin.js'
 import publicRoutes from './routes/public.js'
@@ -74,6 +75,7 @@ if (config.processRole !== 'worker') {
     await authRoutes(api)
     await orgRoutes(api)
     await scanRoutes(api)
+    await serverRoutes(api)
     await monitoringRoutes(api)
     await adminRoutes(api)
   }, { prefix: '/api' })

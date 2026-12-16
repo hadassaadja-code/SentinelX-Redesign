@@ -23,7 +23,7 @@ export class TenantViolation extends Error {
 
 const TENANT_MODELS = new Set([
   'Project', 'Application', 'Scan', 'Finding', 'FindingComment', 'TestResult', 'PerformanceMetric',
-  'MonitorCheck', 'Incident', 'Notification', 'Report', 'Payment', 'UsageRecord',
+  'MonitorCheck', 'Incident', 'Notification', 'Report', 'Payment', 'UsageRecord', 'Server', 'ServerAudit',
 ])
 const WHERE_OPS = new Set(['findFirst', 'findFirstOrThrow', 'findMany', 'findUnique', 'findUniqueOrThrow', 'update', 'updateMany', 'delete', 'deleteMany', 'count', 'aggregate', 'groupBy', 'upsert'])
 

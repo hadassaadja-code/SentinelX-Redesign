@@ -43,6 +43,10 @@ function pdfDoc(title: string) {
   const chunks: Buffer[] = []
   doc.on('data', (c: Buffer) => chunks.push(c))
   const W = doc.page.width - 100
+  // Saut de page uniquement si la page courante contient déjà quelque chose : évite les pages vides
+  const TOP = doc.page.margins.top
+  const origAddPage = doc.addPage.bind(doc)
+  doc.addPage = ((...args: any[]) => (doc.y <= TOP + 2 && (doc as any)._pageBuffer?.length ? doc : origAddPage(...args))) as any
   const h2 = (t: string) => {
     if (doc.y > 690) doc.addPage()
     doc.moveDown(1).fillColor(INK).font('Helvetica-Bold').fontSize(14).text(safe(t))
@@ -116,7 +120,7 @@ function findingBlock(p: ReturnType<typeof pdfDoc>, f: any, i: number) {
   doc.text(safe(f.description))
   kv('Ressource', f.resource)
   kv('Preuve', f.evidence)
-  kv('Recommandation', f.recommendation)
+  kv('Recommandation', String(f.recommendation ?? '').split(/\n\nExemple de configuration :/)[0].trim())
   const refs = [f.cwe, f.owasp].filter(Boolean).join(' - ')
   if (refs) kv('Références', refs)
   kv('Statut', `${STATUS_FR[f.status] ?? f.status}${f.occurrences > 1 ? ` (vu ${f.occurrences} fois depuis le ${fmtDate(f.firstSeenAt)})` : ''}`)
@@ -456,5 +460,82 @@ export async function buildProjectPdf(d: any): Promise<Buffer> {
   doc.moveDown(0.6)
   para("Ce rapport agrège les constats des derniers audits automatisés de chaque application. Les contrôles sont passifs ou actifs non destructifs et n'incluent aucune tentative d'exploitation : il ne remplace pas un test d'intrusion manuel, et l'absence de constat ne garantit pas l'absence de vulnérabilité.", MUTED, 8.5)
   void W
+  return p.finish()
+}
+
+// ---------- Rapport d'audit de serveur (configuration et journaux) ----------
+const CHECK_FR: Record<string, string> = { PASS: 'Conforme', FAIL: 'À corriger', INFO: 'Info', SKIP: 'Non évalué' }
+const CHECK_COLOR: Record<string, string> = { PASS: '#15803d', FAIL: '#b91c1c', INFO: MUTED, SKIP: '#a16207' }
+export async function buildServerPdf(a: any, orgName: string): Promise<Buffer> {
+  const p = pdfDoc(`Audit du serveur ${a.server.name}`)
+  const { doc, h2, kv, para, bars, scoreBadge } = p
+  const f = a.facts ?? {}, logs = f.logs ?? {}
+  doc.rect(0, 0, doc.page.width, 150).fillColor(INK).fill()
+  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(28).text('SENTINELX', 50, 48)
+  doc.fillColor('#9b8cff').font('Helvetica').fontSize(13).text("Rapport d'audit de serveur", 50, 86)
+  doc.fillColor('#c7cbe6').fontSize(10).text(safe(`${a.server.name} - ${a.server.host}:${a.server.port} - ${fmtDate(a.createdAt)}`), 50, 108)
+  doc.y = 175; doc.x = 50
+  doc.fillColor(TEXT).font('Helvetica').fontSize(10)
+  kv('Organisation', orgName)
+  kv('Serveur', `${a.server.name} (${a.server.host}:${a.server.port}, compte ${a.server.username})`)
+  kv('Système', `${f.os ?? '-'} - noyau ${f.kernel ?? '-'} - hôte ${f.hostname ?? '-'}`)
+  kv('Date', fmtDate(a.createdAt))
+  kv('Nature des contrôles', 'lecture seule par SSH, test de joignabilité de 16 ports depuis la plateforme, analyse des journaux récents')
+  doc.moveDown(1)
+  const y = doc.y
+  const by: any = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 }
+  a.findings.forEach((x: any) => by[x.severity]++)
+  scoreBadge(a.score, 'Score de configuration', 50, y)
+  scoreBadge(by.CRITICAL + by.HIGH, 'Critiques + élevés', 172, y)
+  scoreBadge(a.checks.filter((c: any) => c.status === 'PASS').length, 'Contrôles conformes', 294, y)
+  scoreBadge((f.openPorts ?? []).length, 'Ports ouverts (Internet)', 416, y)
+  doc.y = y + 64; doc.x = 50
+
+  h2('Synthèse')
+  para(a.findings.length ? `${a.findings.length} constat(s) : critique ${by.CRITICAL}, élevée ${by.HIGH}, moyenne ${by.MEDIUM}, faible ${by.LOW}, information ${by.INFO}.` : 'Aucun constat : la configuration est conforme aux contrôles exécutés.')
+  if (f.pendingUpdates != null) para(`Mises à jour en attente : ${f.pendingUpdates}${f.securityUpdates ? ` dont ${f.securityUpdates} de sécurité` : ''}. Ports joignables depuis Internet : ${(f.openPorts ?? []).join(', ') || 'aucun des 16 testés'}.`)
+  if (a.findings.length) { doc.moveDown(0.4); bars(Object.keys(by).map((k) => ({ label: SEV_FR[k], value: by[k], color: SEV_COLOR[k] }))) }
+
+  if (logs.measures?.length) {
+    h2('Mesures de sécurité recommandées')
+    para("Déduites des vecteurs d'attaque observés dans les journaux. P1 : immédiat, P2 : court terme, P3 : à planifier.", MUTED, 9)
+    logs.measures.forEach((m: any, i: number) => { if (doc.y > 740) doc.addPage(); doc.font('Helvetica-Bold').fillColor(m.priority === 'P1' ? '#b91c1c' : m.priority === 'P2' ? '#c2410c' : MUTED).text(safe(`${i + 1}. [${m.priority}] `), { continued: true }).font('Helvetica').fillColor(TEXT).text(safe(m.text)) })
+  }
+
+  if (logs.ssh || logs.web || logs.kernel) {
+    h2("Vecteurs d'attaque observés dans les journaux")
+    if (logs.ssh) kv('SSH', `${logs.ssh.failed + logs.ssh.invalid} échec(s) d'authentification depuis ${logs.ssh.attackers} adresse(s), ${logs.ssh.accepted} connexion(s) acceptée(s)${logs.ssh.acceptedPassword ? ` dont ${logs.ssh.acceptedPassword} par mot de passe` : ''}${logs.ssh.window ? ` - fenêtre ${logs.ssh.window}` : ''}${logs.ssh.topAttackers?.length ? ` - principales sources : ${logs.ssh.topAttackers.slice(0, 5).map((x: any) => `${x.key} (${x.n})`).join(', ')}` : ''}${logs.ssh.topInvalidUsers?.length ? ` - comptes testés : ${logs.ssh.topInvalidUsers.slice(0, 5).map((x: any) => x.key).join(', ')}` : ''}`)
+    if (logs.web) kv('Web', `${logs.web.requests} requête(s) de ${logs.web.uniqueIps} adresse(s), ${logs.web.status.s4} réponses 4xx, ${logs.web.status.s5} réponses 5xx, ${logs.web.scans} balayage(s) de chemins sensibles, ${logs.web.payloads} charge(s) d'attaque${logs.web.payloadKinds?.length ? ` (${logs.web.payloadKinds.map((x: any) => `${x.key} ${x.n}`).join(', ')})` : ''}, ${logs.web.loginPosts} tentative(s) de connexion web${logs.web.tools?.length ? ` - outils : ${logs.web.tools.map((x: any) => x.key).join(', ')}` : ''}`)
+    if (logs.bans != null) kv('fail2ban', `${logs.bans} bannissement(s)`)
+    if (logs.kernel?.length) kv('Noyau', logs.kernel.slice(0, 3).join(' | '))
+  }
+
+  h2(`Constats (${a.findings.length})`)
+  if (!a.findings.length) para('Aucun constat.')
+  a.findings.forEach((x: any, i: number) => {
+    if (doc.y > 660) doc.addPage()
+    doc.moveDown(0.5).font('Helvetica-Bold').fontSize(11).fillColor(SEV_COLOR[x.severity] ?? TEXT).text(safe(`${i + 1}. [${SEV_FR[x.severity]}] ${x.title}`))
+    doc.fillColor(TEXT).fontSize(9.5).font('Helvetica').text(safe(x.description))
+    kv('Preuve', x.evidence)
+    kv('Recommandation', x.recommendation)
+    if (x.cwe) kv('Référence', x.cwe)
+  })
+  doc.fontSize(10)
+
+  h2(`Contrôles (${a.checks.length})`)
+  const groups = [...new Set(a.checks.map((c: any) => c.group))] as string[]
+  for (const g of groups) {
+    if (doc.y > 720) doc.addPage()
+    doc.moveDown(0.3).font('Helvetica-Bold').fontSize(10.5).fillColor(INK).text(safe(g)).fontSize(10)
+    for (const c of a.checks.filter((x: any) => x.group === g)) {
+      if (doc.y > 740) doc.addPage()
+      doc.font('Helvetica-Bold').fillColor(CHECK_COLOR[c.status]).fontSize(9.5).text(safe(CHECK_FR[c.status].padEnd(11)), { continued: true }).fillColor(TEXT).font('Helvetica').text(safe(`${c.name}${c.detail ? ` - ${c.detail}` : ''}`))
+    }
+  }
+  doc.fontSize(10)
+  h2('Exposition réseau')
+  for (const e of f.exposure ?? []) { if (doc.y > 740) doc.addPage(); kv(`${e.port} ${e.name}`, e.open ? (e.risky ? 'joignable - à restreindre' : 'joignable - service public attendu') : 'fermé ou filtré') }
+  doc.moveDown(0.6)
+  para("Contrôles de lecture seule exécutés avec le compte fourni ; les contrôles « non évalués » nécessitent des droits sudo. Ce rapport ne remplace pas une revue manuelle de la configuration.", MUTED, 8.5)
   return p.finish()
 }

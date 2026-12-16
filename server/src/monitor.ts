@@ -4,6 +4,7 @@ import net from 'node:net'
 import { prisma, asTenant, asPlatform, alert, templates, planOf, PLANS, recordUsage, sendMail } from './core.js'
 import { safeRequest, guardedLookup, errMsg } from './scanners/http.js'
 import { enqueueScan } from './queue.js'
+import { config } from './config.js'
 
 function certExpiry(host: string, port: number): Promise<Date | null> {
   return new Promise((resolve) => {
@@ -123,7 +124,7 @@ async function runSchedules() {
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
       const [month, running] = await Promise.all([prisma.scan.count({ where: { createdAt: { gte: monthStart } } }), prisma.scan.count({ where: { status: { in: ['QUEUED', 'RUNNING'] } } })])
       const next = new Date(Date.now() + a.scheduleHours * 3600_000)
-      if (month >= plan.scansPerMonth || running >= plan.concurrent) {
+      if (config.enforceQuotas && (month >= plan.scansPerMonth || running >= plan.concurrent)) {
         await prisma.application.update({ where: { id: a.id }, data: { nextScanAt: new Date(Date.now() + 3600_000) } })
         if (month >= plan.scansPerMonth) await alert(a.orgId, { type: 'QUOTA', title: 'Audit planifié reporté : quota mensuel atteint', body: `${a.name}`, link: '/app/billing', mail: (to) => templates.quotaReached(to, `${plan.scansPerMonth} audits par mois`) })
         return

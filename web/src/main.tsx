@@ -6,6 +6,7 @@ import { AuthProvider, Shell, ToastProvider, Skeleton } from './ui'
 import { Landing, Login, Register } from './Public'
 import { ForgotPassword, ResetPassword, VerifyEmail, Invite, NoOrganization } from './Auth'
 import { FooterLight } from './Footer'
+import { LangProvider } from './i18n'
 
 // Pages de l'espace chargées à la demande : la page d'accueil et l'authentification restent légères
 const lazyPage = <T extends Record<string, any>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((mod) => ({ default: mod[name] })))
@@ -17,6 +18,8 @@ const ScanDetail = lazyPage(() => import('./Audits'), 'ScanDetail')
 const Findings = lazyPage(() => import('./Audits'), 'Findings')
 const Reports = lazyPage(() => import('./Audits'), 'Reports')
 const Monitoring = lazyPage(() => import('./Monitoring'), 'Monitoring')
+const Servers = lazyPage(() => import('./Servers'), 'Servers')
+const Help = lazyPage(() => import('./Help'), 'Help')
 const Notifications = lazyPage(() => import('./Admin'), 'Notifications')
 const Members = lazyPage(() => import('./Admin'), 'Members')
 const Billing = lazyPage(() => import('./Admin'), 'Billing')
@@ -34,6 +37,7 @@ try {
 
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
+    <LangProvider>
     <ToastProvider>
       <AuthProvider>
         <Suspense fallback={<Fallback />}>
@@ -53,6 +57,8 @@ createRoot(document.getElementById('root')!).render(
             <Route index element={<Dashboard />} />
             <Route path="projects" element={<Projects />} />
             <Route path="projects/:id/report" element={<ProjectReport />} />
+            <Route path="servers" element={<Servers />} />
+            <Route path="help" element={<Help />} />
             <Route path="scans" element={<Scans />} />
             <Route path="scans/:id" element={<ScanDetail />} />
             <Route path="findings" element={<Findings />} />
@@ -68,5 +74,6 @@ createRoot(document.getElementById('root')!).render(
         </Suspense>
       </AuthProvider>
     </ToastProvider>
+    </LangProvider>
   </BrowserRouter>,
 )

@@ -42,11 +42,11 @@ export default async function scanRoutes(app: any) {
         if (b.confirmLoad !== true) throw new HttpError(400, 'Confirmez explicitement le lancement du test de charge')
       }
       const u = await usage(ctx.orgId)
-      if (u.scansThisMonth >= ctx.plan.scansPerMonth) {
+      if (config.enforceQuotas && u.scansThisMonth >= ctx.plan.scansPerMonth) {
         await alert(ctx.orgId, { type: 'QUOTA', title: 'Quota mensuel d\'audits atteint', body: `${ctx.plan.scansPerMonth} audits avec la formule ${ctx.plan.label}`, link: '/app/billing', mail: (to) => templates.quotaReached(to, `${ctx.plan.scansPerMonth} audits par mois`) })
         throw new HttpError(402, `Quota mensuel atteint : ${ctx.plan.scansPerMonth} audits avec la formule ${ctx.plan.label}`)
       }
-      if (u.running >= ctx.plan.concurrent) throw new HttpError(429, `Limite d'audits simultanés atteinte (${ctx.plan.concurrent}). Attendez la fin de l'audit en cours.`)
+      if (config.enforceQuotas && u.running >= ctx.plan.concurrent) throw new HttpError(429, `Limite d'audits simultanés atteinte (${ctx.plan.concurrent}). Attendez la fin de l'audit en cours.`)
       const cfg: any = {}
       if (profile === 'LOAD') {
         cfg.vus = Math.max(1, Math.min(Number(b.vus) || 5, ctx.plan.loadVus))

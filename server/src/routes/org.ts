@@ -204,7 +204,7 @@ export default async function orgRoutes(app: any) {
     return withLock(ctx.orgId, async () => {
       const project = await prisma.project.findFirst({ where: { id: str(b.projectId) } })
       if (!project) throw new HttpError(404, 'Projet introuvable')
-      if ((await prisma.application.count()) >= ctx.plan.apps) {
+      if (config.enforceQuotas && (await prisma.application.count()) >= ctx.plan.apps) {
         await alert(ctx.orgId, { type: 'QUOTA', title: 'Quota d\'applications atteint', body: `${ctx.plan.apps} application(s) maximum avec la formule ${ctx.plan.label}`, link: '/app/billing' })
         throw new HttpError(402, `Quota atteint : ${ctx.plan.apps} application(s) maximum avec la formule ${ctx.plan.label}`)
       }
@@ -331,7 +331,7 @@ export default async function orgRoutes(app: any) {
     if (!EMAIL.test(email)) throw new HttpError(400, 'Adresse e-mail invalide')
     return withLock(ctx.orgId, async () => {
       const pending = await asPlatform(() => prisma.token.count({ where: { kind: 'INVITE', orgId: ctx.orgId, usedAt: null, expiresAt: { gt: new Date() } } }))
-      if ((await prisma.organizationMember.count({ where: { orgId: ctx.orgId } })) + pending >= ctx.plan.members) throw new HttpError(402, `Quota atteint : ${ctx.plan.members} collaborateur(s) maximum avec la formule ${ctx.plan.label}`)
+      if (config.enforceQuotas && (await prisma.organizationMember.count({ where: { orgId: ctx.orgId } })) + pending >= ctx.plan.members) throw new HttpError(402, `Quota atteint : ${ctx.plan.members} collaborateur(s) maximum avec la formule ${ctx.plan.label}`)
       const existing = await prisma.user.findUnique({ where: { email }, include: { memberships: true } })
       if (existing?.memberships.some((m) => m.orgId === ctx.orgId)) throw new HttpError(409, 'Cette personne est déjà membre de l\'organisation')
       const token = randomToken()
@@ -356,7 +356,7 @@ export default async function orgRoutes(app: any) {
     const pb = passwordProblems(password, [name])
     if (pb) throw new HttpError(400, pb)
     return withLock(ctx.orgId, async () => {
-      if ((await prisma.organizationMember.count({ where: { orgId: ctx.orgId } })) >= ctx.plan.members) throw new HttpError(402, `Quota atteint : ${ctx.plan.members} collaborateur(s) maximum avec la formule ${ctx.plan.label}`)
+      if (config.enforceQuotas && (await prisma.organizationMember.count({ where: { orgId: ctx.orgId } })) >= ctx.plan.members) throw new HttpError(402, `Quota atteint : ${ctx.plan.members} collaborateur(s) maximum avec la formule ${ctx.plan.label}`)
       if (await prisma.user.findUnique({ where: { email } })) throw new HttpError(409, 'Un compte existe déjà avec cet e-mail : utilisez une invitation')
       const user = await prisma.user.create({ data: { name, email, passwordHash: await hashPassword(password), memberships: { create: { orgId: ctx.orgId, role } } } })
       await audit(req, ctx, 'member.create', `${email} (${role})`)

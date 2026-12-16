@@ -3,6 +3,23 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, CATEGORY_FR, GROUP_FR, METRIC_GROUP_FR, MODULE_FR, SCAN_FR, SEVS, SEV_FR, SEV_VAR, STATUS_FR, fmt, fmtDate } from './api'
 import { Empty, Err, Icon, Loading, Modal, PageHead, Score, Sev, Skeleton, Tabs, CopyBtn, useAction, useAuth, useCan, useLoad } from './ui'
 import { HBars, LineChart, Progress } from './charts'
+import { explain, t } from './i18n'
+const plainDefault = () => { try { return localStorage.getItem('sx-plain') === '1' } catch { return false } }
+/** Explication d'un constat en langage simple : ce que cela veut dire, ce qui pourrait arriver, ce qu'il faut faire. */
+export function PlainBox({ f }: { f: any }) {
+  const p = explain(f)
+  return (
+    <div className="plainbox" role="note">
+      <div className="row between"><b><Icon name="info" /> {t('En clair')}</b><span className={`badge sev ${f.severity}`}>{t('Urgence')} : {SEV_FR[f.severity]}</span></div>
+      <dl>
+        <dt>{t('Ce que cela veut dire')}</dt><dd>{p.what}</dd>
+        <dt>{t('Ce qui pourrait arriver')}</dt><dd>{p.risk}</dd>
+        <dt>{t("Ce qu'il faut faire")}</dt><dd>{p.action}</dd>
+      </dl>
+      <p className="muted small" style={{ margin: 0 }}>{p.urgency}</p>
+    </div>
+  )
+}
 
 const ScanBadge = ({ s }: { s: string }) => (
   <span className={`badge ${s === 'DONE' ? 'ok' : s === 'FAILED' ? 'bad' : s === 'CANCELED' ? '' : 'run'}`}>
@@ -153,6 +170,7 @@ function Recommendation({ text }: { text: string }) {
 export function FindingCard({ f, children, members, onChange }: { f: any; children?: React.ReactNode; members?: any[]; onChange?: () => void }) {
   const can = useCan()
   const [open, setOpen] = useState(false)
+  const [plain, setPlain] = useState(plainDefault())
   const [comments, setComments] = useState<any[] | null>(null)
   const [text, setText] = useState('')
   const act = useAction()
@@ -161,19 +179,20 @@ export function FindingCard({ f, children, members, onChange }: { f: any; childr
     <div className={`finding ${f.severity}`}>
       <div className="row between">
         <div className="row"><Sev s={f.severity} /><b>{f.title}</b>{f.occurrences > 1 && <span className="badge" title={`Vu pour la première fois le ${fmt(f.firstSeenAt)}`}>×{f.occurrences}</span>}{f.category && <span className="badge">{CATEGORY_FR[f.category] ?? f.category}</span>}</div>
-        <div className="row"><span className="badge">{STATUS_FR[f.status]}</span>{f.assignee && <span className="badge run">{f.assignee}</span>}<button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? 'Réduire' : 'Détail'}</button></div>
+        <div className="row"><span className="badge">{STATUS_FR[f.status]}</span>{f.assignee && <span className="badge run">{f.assignee}</span>}<button className={'btn ghost sm' + (plain ? ' active' : '')} onClick={() => setPlain(!plain)} title={t('Afficher les explications en langage simple')}>{t('En clair')}</button><button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? t('Réduire') : t('Détail')}</button></div>
       </div>
+      {plain && <PlainBox f={f} />}
       {open && (
         <>
           <dl>
-            <dt>Description</dt><dd>{f.description}</dd>
-            <dt>Ressource</dt><dd className="mono">{f.resource}</dd>
-            <dt>Preuve</dt><dd className="mono">{f.evidence}</dd>
-            <dt>Recommandation</dt><dd><Recommendation text={f.recommendation} /></dd>
-            <dt>Risque estimé</dt><dd><span className={`badge sev ${f.severity}`}>{RISK[f.severity]?.toFixed(1) ?? '—'} / 10</span>{IMPACT_FR[f.category] && <span className="small" style={{ marginLeft: 8 }}>{IMPACT_FR[f.category]}</span>}{EFFORT_FR[f.category] && <div className="muted small">Effort de correction : {EFFORT_FR[f.category]}</div>}</dd>
-            {(f.cwe || f.owasp) && <><dt>Références</dt><dd>{[f.cwe, f.owasp].filter(Boolean).map((ref: string) => { const href = refLink(ref); return href ? <a key={ref} href={href} target="_blank" rel="noopener noreferrer" style={{ marginRight: 10 }}>{ref} ↗</a> : <span key={ref} style={{ marginRight: 10 }}>{ref}</span> })}</dd></>}
+            <dt>{t('Description')}</dt><dd>{f.description}</dd>
+            <dt>{t('Ressource')}</dt><dd className="mono">{f.resource}</dd>
+            <dt>{t('Preuve')}</dt><dd className="mono">{f.evidence}</dd>
+            <dt>{t('Recommandation')}</dt><dd><Recommendation text={f.recommendation} /></dd>
+            <dt>{t('Risque estimé')}</dt><dd><span className={`badge sev ${f.severity}`}>{RISK[f.severity]?.toFixed(1) ?? '—'} / 10</span>{IMPACT_FR[f.category] && <span className="small" style={{ marginLeft: 8 }}>{IMPACT_FR[f.category]}</span>}{EFFORT_FR[f.category] && <div className="muted small">Effort de correction : {EFFORT_FR[f.category]}</div>}</dd>
+            {(f.cwe || f.owasp) && <><dt>{t('Références')}</dt><dd>{[f.cwe, f.owasp].filter(Boolean).map((ref: string) => { const href = refLink(ref); return href ? <a key={ref} href={href} target="_blank" rel="noopener noreferrer" style={{ marginRight: 10 }}>{ref} ↗</a> : <span key={ref} style={{ marginRight: 10 }}>{ref}</span> })}</dd></>}
             {f.note && <><dt>Note</dt><dd>{f.note}</dd></>}
-            <dt>Historique</dt><dd className="small muted">Première détection le {fmt(f.firstSeenAt)} · {f.occurrences} occurrence(s)</dd>
+            <dt>{t('Historique')}</dt><dd className="small muted">Première détection le {fmt(f.firstSeenAt)} · {f.occurrences} occurrence(s)</dd>
           </dl>
           {members && can.has('finding.update') && (
             <div className="row" style={{ marginTop: 10 }}>
@@ -453,14 +472,16 @@ export function ScanDetail() {
 // ================= VULNÉRABILITÉS =================
 export function Findings() {
   const [params, setParams] = useSearchParams()
-  const [severity, setSeverity] = useState('')
-  const [status, setStatus] = useState('')
-  const [module, setModule] = useState('')
+  const [severity, setSeverity] = useState(params.get('severity') ?? '')
+  const [status, setStatus] = useState(params.get('status') ?? '')
+  const [module, setModule] = useState(params.get('module') ?? '')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(params.get('open') === 'true')
   const [mine, setMine] = useState(false)
   const [category, setCategory] = useState('')
   const [view, setView] = useState<'list' | 'category' | 'plan'>('list')
+  const [plainAll, setPlainAll] = useState(plainDefault())
+  const togglePlain = (v: boolean) => { setPlainAll(v); try { localStorage.setItem('sx-plain', v ? '1' : '0') } catch {} }
   const { data: raw, error, reload } = useLoad<any[]>(() => api(`/findings?severity=${severity}&status=${status}&module=${module}&q=${encodeURIComponent(q)}&open=${open}${mine ? '&assignee=me' : ''}`), [severity, status, module, q, open, mine])
   const stats = useLoad<any>(() => api('/findings/stats'))
   const members = useLoad<any[]>(() => api('/members'))
@@ -471,30 +492,31 @@ export function Findings() {
   const plan = data ? [...data].sort((a, b) => SEVS.indexOf(a.severity) - SEVS.indexOf(b.severity) || (a.category ?? '').localeCompare(b.category ?? '')) : []
   return (
     <>
-      <PageHead title="Vulnérabilités" sub="Suivi des constats : Détectée → Confirmée → Assignée → En cours → Corrigée → Retestée → Clôturée. Un même constat est regroupé entre les audits.">
-        <input placeholder="Rechercher (titre, ressource, CWE)" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Filtrer par gravité"><option value="">Toutes les gravités</option>{SEVS.map((s) => <option key={s} value={s}>{SEV_FR[s]}</option>)}</select>
-        <select value={status} onChange={(e) => { setStatus(e.target.value); if (e.target.value) { setOpen(false); setParams({}) } }} aria-label="Filtrer par statut"><option value="">Tous les statuts</option>{Object.keys(STATUS_FR).map((s) => <option key={s} value={s}>{STATUS_FR[s]}</option>)}</select>
-        <select value={module} onChange={(e) => setModule(e.target.value)} aria-label="Module"><option value="">Tous les modules</option>{Object.keys(MODULE_FR).map((m) => <option key={m} value={m}>{MODULE_FR[m]}</option>)}</select>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie"><option value="">Toutes les catégories</option>{categories.map((c) => <option key={c} value={c}>{CATEGORY_FR[c] ?? c}</option>)}</select>
-        <label className="chk"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />Ouverts seulement</label>
-        <label className="chk"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Assignés à moi</label>
+      <PageHead title={t('Vulnérabilités')} sub={t('Suivi des constats : Détectée → Confirmée → Assignée → En cours → Corrigée → Retestée → Clôturée. Un même constat est regroupé entre les audits.')}>
+        <input placeholder={t('Rechercher (titre, ressource, CWE)')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Filtrer par gravité"><option value="">{t('Toutes les gravités')}</option>{SEVS.map((s) => <option key={s} value={s}>{SEV_FR[s]}</option>)}</select>
+        <select value={status} onChange={(e) => { setStatus(e.target.value); if (e.target.value) { setOpen(false); setParams({}) } }} aria-label="Filtrer par statut"><option value="">{t('Tous les statuts')}</option>{Object.keys(STATUS_FR).map((s) => <option key={s} value={s}>{STATUS_FR[s]}</option>)}</select>
+        <select value={module} onChange={(e) => setModule(e.target.value)} aria-label="Module"><option value="">{t('Tous les modules')}</option>{Object.keys(MODULE_FR).map((m) => <option key={m} value={m}>{MODULE_FR[m]}</option>)}</select>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie"><option value="">{t('Toutes les catégories')}</option>{categories.map((c) => <option key={c} value={c}>{CATEGORY_FR[c] ?? c}</option>)}</select>
+        <label className="chk"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />{t('Ouverts seulement')}</label>
+        <label className="chk"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t('Assignés à moi')}</label>
+        <label className="chk" title={t('Afficher les explications en langage simple')}><input type="checkbox" checked={plainAll} onChange={(e) => togglePlain(e.target.checked)} />{t('Mode simple')}</label>
       </PageHead>
-      <Tabs value={view} onChange={(v) => setView(v as any)} tabs={[{ id: 'list', label: 'Liste' }, { id: 'category', label: 'Par catégorie' }, { id: 'plan', label: 'Plan de correction' }]} />
+      <Tabs value={view} onChange={(v) => setView(v as any)} tabs={[{ id: 'list', label: t('Liste') }, { id: 'category', label: t('Par catégorie') }, { id: 'plan', label: t('Plan de correction') }]} />
       {stats.data && (
         <div className="grid g5" style={{ marginBottom: 16 }}>
-          {SEVS.map((s) => <div className="stat" key={s}><b style={{ color: `var(--${SEV_VAR[s]})` }}>{stats.data.bySeverity[s] ?? 0}</b><span>{SEV_FR[s]} ouvert(s)</span></div>)}
+          {SEVS.map((s) => <div className="stat" key={s}><b style={{ color: `var(--${SEV_VAR[s]})` }}>{stats.data.bySeverity[s] ?? 0}</b><span>{SEV_FR[s]} {t('ouvert(s)')}</span></div>)}
         </div>
       )}
       <Err msg={error} />
       {stats.data?.byCategory && Object.keys(stats.data.byCategory).length > 0 && view !== 'plan' && (
         <div className="card">
-          <h2>Répartition des constats ouverts par catégorie</h2>
+          <h2>{t('Répartition des constats ouverts par catégorie')}</h2>
           <HBars items={Object.entries(stats.data.byCategory).sort((a: any, b: any) => b[1] - a[1]).slice(0, 8).map(([c, n]: any) => ({ label: CATEGORY_FR[c] ?? c, value: n, color: 'var(--accent)' }))} />
         </div>
       )}
-      {!data ? <div className="card"><Skeleton kind="table" n={6} /></div> : data.length === 0 ? <div className="card"><Empty icon="check">Aucune vulnérabilité ne correspond à ces critères.</Empty></div> : view === 'list' ? data.map((f) => (
-        <FindingCard key={f.id} f={f} members={members.data ?? []} onChange={refresh}>
+      {!data ? <div className="card"><Skeleton kind="table" n={6} /></div> : data.length === 0 ? <div className="card"><Empty icon="check">{t('Aucune vulnérabilité ne correspond à ces critères.')}</Empty></div> : view === 'list' ? data.map((f) => (
+        <FindingCard key={f.id + (plainAll ? 'p' : '')} f={f} members={members.data ?? []} onChange={refresh}>
           <div className="row" style={{ marginTop: 8 }}>
             <span className="muted small">{f.application} · détecté le {fmtDate(f.createdAt)} · <Link to={`/app/scans/${f.scanId}`}>voir l'audit</Link></span>
           </div>
@@ -502,11 +524,11 @@ export function Findings() {
       )) : view === 'category' ? byCat.map((g) => (
         <div className="card" key={g.c}>
           <div className="row between"><h2>{CATEGORY_FR[g.c] ?? g.c} <span className="badge">{g.list.length}</span></h2><span className="muted small">{IMPACT_FR[g.c]}</span></div>
-          {g.list.map((f) => <FindingCard key={f.id} f={f} members={members.data ?? []} onChange={refresh}><div className="row" style={{ marginTop: 8 }}><span className="muted small">{f.application} · <Link to={`/app/scans/${f.scanId}`}>voir l'audit</Link></span></div></FindingCard>)}
+          {g.list.map((f) => <FindingCard key={f.id + (plainAll ? 'p' : '')} f={f} members={members.data ?? []} onChange={refresh}><div className="row" style={{ marginTop: 8 }}><span className="muted small">{f.application} · <Link to={`/app/scans/${f.scanId}`}>voir l'audit</Link></span></div></FindingCard>)}
         </div>
       )) : (
         <div className="card">
-          <h2>Plan de correction</h2>
+          <h2>{t('Plan de correction')}</h2>
           <p className="muted small">Ordre de traitement conseillé : gravité décroissante, puis regroupement par type de correction pour traiter en une fois les constats de même nature. L'effort est une estimation indicative.</p>
           <div className="tablewrap"><table>
             <thead><tr><th>#</th><th>Gravité</th><th>Constat</th><th>Application</th><th>Catégorie</th><th>Effort</th><th>Statut</th><th></th></tr></thead>

@@ -40,6 +40,9 @@ export const config = {
   /** Vérification de propriété du domaine (DNS / fichier / meta) exigée pour les contrôles actifs et tests de charge en production.
    *  Contournée pendant le développement ; activée d'office en production (ou via REQUIRE_DOMAIN_VERIFICATION=true). */
   requireDomainVerification: bool('REQUIRE_DOMAIN_VERIFICATION', env('NODE_ENV') === 'production'),
+  /** Quotas de formule (applications, serveurs, membres, audits par mois, audits simultanés) : non appliqués pendant le développement,
+   *  appliqués d'office en production (ou via ENFORCE_QUOTAS=true). */
+  enforceQuotas: bool('ENFORCE_QUOTAS', env('NODE_ENV') === 'production'),
   superAdminEmails: env('SUPERADMIN_EMAILS').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   /** File de tâches : BullMQ si REDIS_URL est défini, sinon exécution dans le processus */
   redisUrl: env('REDIS_URL'),

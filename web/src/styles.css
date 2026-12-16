@@ -286,7 +286,7 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .tab { background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r-pill); padding: 8px 16px; font: inherit; font-weight: 600; font-size: 13.5px; color: var(--muted); cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
 .tab:hover { color: var(--text); background: var(--panel2); }
 .tab.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); border-color: transparent; }
-.overlay { position: fixed; inset: 0; background: rgba(10, 12, 30, 0.55); backdrop-filter: blur(3px); z-index: 50; display: grid; place-items: center; padding: 20px; overflow-y: auto; animation: fade 0.15s; }
+.overlay { position: fixed; inset: 0; background: rgba(10, 12, 30, 0.55); backdrop-filter: blur(3px); z-index: 150; display: grid; place-items: center; padding: 20px; overflow-y: auto; animation: fade 0.15s; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 28px; padding: 24px 28px; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; box-shadow: var(--shadow-lg); animation: pop 0.18s; }
 .modal.wide { max-width: 880px; }
 .modal h3 { margin: 14px 0 8px; }
@@ -327,7 +327,7 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .skel i, .skel-line { display: block; height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--panel2) 25%, var(--panel3) 50%, var(--panel2) 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
 .skel i.t { height: 22px; width: 40%; } .skel i.w60 { width: 60%; } .skel i.w80 { width: 80%; } .skel i.box { height: 120px; border-radius: 18px; }
 .skel.cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .skel.cards i { height: 92px; border-radius: 22px; }
-.toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 100; max-width: min(380px, calc(100vw - 36px)); }
+.toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 200; max-width: min(380px, calc(100vw - 36px)); }
 .toast { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 18px; padding: 12px 16px; box-shadow: var(--shadow-lg); display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; animation: slide 0.2s; }
 .toast svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; margin-top: 1px; }
 .toast.ok { border-left-color: var(--ok); } .toast.ok svg { color: var(--ok); }
@@ -517,7 +517,7 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .readbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: var(--grad); transform-origin: 0 50%; transform: scaleX(0); z-index: 60; pointer-events: none; }
 .reveal { opacity: 0; transform: translateY(18px); transition: opacity var(--d-slow) var(--ease-out), transform var(--d-slow) var(--ease-out); transition-delay: calc(var(--i, 0) * 70ms); will-change: opacity, transform; }
 .reveal.in { opacity: 1; transform: none; }
-.page-enter { animation: pageIn var(--d-base) var(--ease-out) both; }
+.page-enter { animation: pageIn var(--d-base) var(--ease-out) backwards; }
 @keyframes pageIn { from { opacity: 0; transform: translateY(8px); } }
 /* Hero : chorégraphie d'entrée */
 .h-item { opacity: 0; transform: translateY(14px); }
@@ -636,7 +636,7 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .note.slim { padding: 8px 10px 8px 16px; margin-bottom: 18px; }
 .note.slim svg { color: var(--warn); width: 16px; height: 16px; }
 /* Navigation latérale : apparition en cascade, indicateur actif */
-.side > * { animation: navIn 360ms var(--ease-out) both; }
+.side > * { animation: navIn 360ms var(--ease-out) backwards; }
 .side > :nth-child(2) { animation-delay: 30ms; } .side > :nth-child(3) { animation-delay: 60ms; } .side > :nth-child(4) { animation-delay: 90ms; } .side > :nth-child(5) { animation-delay: 120ms; } .side > :nth-child(6) { animation-delay: 150ms; } .side > :nth-child(7) { animation-delay: 180ms; } .side > :nth-child(8) { animation-delay: 210ms; } .side > :nth-child(9) { animation-delay: 240ms; } .side > :nth-child(10) { animation-delay: 270ms; } .side > :nth-child(11) { animation-delay: 300ms; } .side > :nth-child(12) { animation-delay: 330ms; } .side > :nth-child(13) { animation-delay: 360ms; } .side > :nth-child(14) { animation-delay: 390ms; }
 @keyframes navIn { from { opacity: 0; transform: translateX(-8px); } }
 .side a.nav { position: relative; }
@@ -646,33 +646,33 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 .side a.nav:hover svg { transform: scale(1.08); }
 .side a.nav.active svg { animation: iconPop 320ms var(--ease-out); }
 @keyframes iconPop { 50% { transform: scale(1.18); } }
-.pill { animation: pillIn 320ms var(--ease-out) both; }
+.pill { animation: pillIn 320ms var(--ease-out) backwards; }
 @keyframes pillIn { from { transform: scale(0.6); opacity: 0; } }
 /* Cartes, tuiles et lignes : entrée en cascade à l'affichage */
-.main .card, .main .stat { animation: cardIn 460ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.main .card, .main .stat { animation: cardIn 460ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
 @keyframes cardIn { from { opacity: 0; transform: translateY(12px); } }
 .main .grid > :nth-child(2) { --i: 1; } .main .grid > :nth-child(3) { --i: 2; } .main .grid > :nth-child(4) { --i: 3; } .main .grid > :nth-child(5) { --i: 4; } .main .grid > :nth-child(6) { --i: 5; } .main .grid > :nth-child(7) { --i: 6; } .main .grid > :nth-child(8) { --i: 7; } .main .grid > :nth-child(9) { --i: 8; } .main .grid > :nth-child(10) { --i: 9; }
 .page-enter > .card:nth-of-type(2), .page-enter > .grid:nth-of-type(2) > * { --i: 1; } .page-enter > .card:nth-of-type(3) { --i: 2; } .page-enter > .card:nth-of-type(4) { --i: 3; }
-.main tbody tr { animation: rowIn 320ms var(--ease-out) both; }
+.main tbody tr { animation: rowIn 320ms var(--ease-out) backwards; }
 .main tbody tr:nth-child(2) { animation-delay: 40ms; } .main tbody tr:nth-child(3) { animation-delay: 80ms; } .main tbody tr:nth-child(4) { animation-delay: 120ms; } .main tbody tr:nth-child(5) { animation-delay: 160ms; } .main tbody tr:nth-child(6) { animation-delay: 200ms; } .main tbody tr:nth-child(7) { animation-delay: 240ms; } .main tbody tr:nth-child(8) { animation-delay: 280ms; }
 @keyframes rowIn { from { opacity: 0; transform: translateY(6px); } }
-.main .finding { animation: cardIn 420ms var(--ease-out) both; }
+.main .finding { animation: cardIn 420ms var(--ease-out) backwards; }
 .main .finding:nth-of-type(2) { animation-delay: 50ms; } .main .finding:nth-of-type(3) { animation-delay: 100ms; } .main .finding:nth-of-type(4) { animation-delay: 150ms; } .main .finding:nth-of-type(5) { animation-delay: 200ms; }
-.checklist > * { animation: rowIn 360ms var(--ease-out) both; }
+.checklist > * { animation: rowIn 360ms var(--ease-out) backwards; }
 .checklist > :nth-child(2) { animation-delay: 60ms; } .checklist > :nth-child(3) { animation-delay: 120ms; } .checklist > :nth-child(4) { animation-delay: 180ms; } .checklist > :nth-child(5) { animation-delay: 240ms; }
 .checklist a { transition: transform var(--d-fast) var(--ease-out), background var(--d-fast); }
 .checklist a:hover { transform: translateX(4px); background: var(--accent-soft); text-decoration: none; }
 /* Anneaux de score et barres : remplissage animé */
 @property --v { syntax: '<number>'; inherits: false; initial-value: 0; }
-.score { animation: scoreIn 1s var(--ease-out) both; }
+.score { animation: scoreIn 1s var(--ease-out) backwards; }
 @keyframes scoreIn { from { --v: 0; } }
-.bar > i, .progress > i { transform-origin: 0 50%; animation: barIn 800ms var(--ease-out) both; animation-delay: 200ms; }
+.bar > i, .progress > i { transform-origin: 0 50%; animation: barIn 800ms var(--ease-out) backwards; animation-delay: 200ms; }
 @keyframes barIn { from { transform: scaleX(0); } }
 .stat .ic { transition: transform var(--d-base) var(--ease-out), background var(--d-base); }
 .stat:hover .ic { transform: rotate(-8deg) scale(1.06); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .tabs .tab { transition: background var(--d-fast), color var(--d-fast), border-color var(--d-fast), transform var(--d-fast); }
 .tabs .tab:active { transform: scale(0.97); }
-.badge.ok, .badge.bad, .badge.run { animation: pillIn 280ms var(--ease-out) both; }
+.badge.ok, .badge.bad, .badge.run { animation: pillIn 280ms var(--ease-out) backwards; }
 .empty svg { animation: floatY 3s ease-in-out infinite; }
 @keyframes floatY { 50% { transform: translateY(-4px); } }
 .toast { animation: toastIn 320ms var(--ease-out); }
@@ -693,3 +693,60 @@ dl.kv dt { color: var(--muted); font-weight: 600; } dl.kv dd { margin: 0; min-wi
 /* Recommandations : exemple de configuration copiable */
 .fixbox { margin-top: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .fixbox pre { margin: 6px 0 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+
+/* Barre haute : épinglée seulement sur le tableau de bord (et sur mobile, où elle porte le menu) ; ailleurs elle défile avec la page */
+@media (min-width: 821px) { .topbar:not(.pinned) { position: relative; top: auto; } }
+/* Aide contextuelle */
+.help { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); vertical-align: -3px; margin-left: 4px; cursor: help; position: relative; }
+.help svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.help::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%) translateY(4px); width: max-content; max-width: 280px; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.45; padding: 8px 11px; border-radius: 10px; white-space: normal; text-transform: none; letter-spacing: 0; opacity: 0; pointer-events: none; transition: opacity var(--d-fast), transform var(--d-fast); z-index: 40; box-shadow: var(--shadow-lg); }
+.help:hover::after, .help:focus-visible::after { opacity: 1; transform: translateX(-50%); }
+label.f > span { display: inline-flex; align-items: center; }
+/* Fil d'étapes */
+.guide { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 14px 18px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.guide-title { display: block; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.guide ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.guide li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.guide li .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--panel2); color: var(--muted); flex: none; }
+.guide li .n svg { width: 12px; height: 12px; stroke: #fff; fill: none; stroke-width: 2.6; }
+.guide li.done { color: var(--text); } .guide li.done .n { background: var(--ok); color: #fff; }
+.guide li.current { color: var(--accent); } .guide li.current .n { background: var(--grad); color: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.guide-hint { margin: 10px 0 0; font-size: 13px; color: var(--text); display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.guide-hint svg { width: 16px; height: 16px; flex: none; margin-top: 1px; stroke: var(--accent); fill: none; stroke-width: 2.2; }
+.guide-hint.ok { background: color-mix(in srgb, var(--ok) 10%, transparent); } .guide-hint.ok svg { stroke: var(--ok); }
+.modal .guide { margin: 4px 0 14px; padding: 12px 14px; box-shadow: none; background: var(--panel2); }
+
+/* Mesures de sécurité recommandées */
+.measures { margin: 0; padding: 0 0 0 20px; display: grid; gap: 8px; }
+.measures li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; }
+.measures li .badge { flex: none; margin-top: 1px; }
+
+/* Langue, aide, explications en clair */
+.iconbtn .langcode { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; }
+.plainbox { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+.plainbox > .row b { display: inline-flex; align-items: center; gap: 6px; }
+.plainbox > .row b svg { width: 16px; height: 16px; stroke: var(--accent); fill: none; stroke-width: 2.2; }
+.plainbox dl { margin: 8px 0; display: grid; grid-template-columns: 180px 1fr; gap: 6px 12px; font-size: 13.5px; }
+.plainbox dt { color: var(--muted); font-weight: 600; } .plainbox dd { margin: 0; }
+.btn.ghost.active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); border-color: transparent; }
+.helplist .faq-item { box-shadow: none; }
+.helplist .faq-item p { color: var(--text); }
+.glossary dt { font-weight: 700; color: var(--text); }
+@media (max-width: 640px) { .plainbox dl { grid-template-columns: 1fr; } .topbar-actions .help-link { display: none; } }
+/* Tuiles du tableau de bord cliquables : chaque tuile mène à l'information concernée */
+a.stat.link { color: inherit; text-decoration: none; cursor: pointer; transition: transform var(--d-fast) var(--ease-out), box-shadow var(--d-base), border-color var(--d-base); }
+a.stat.link:hover, a.stat.link:focus-visible { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); text-decoration: none; }
+a.stat.link .go { position: absolute; right: 14px; bottom: 12px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); opacity: 0; transform: translateX(-4px); transition: opacity var(--d-fast), transform var(--d-fast); }
+a.stat.link .go svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.6; }
+a.stat.link:hover .go, a.stat.link:focus-visible .go { opacity: 1; transform: none; }
+/* Cartes modules : la liste sous la barre se déploie au survol de la carte (titre compris) ou au focus clavier,
+   en superposition sous la carte : les cartes voisines ne bougent pas, et elle se replie dès que le curseur part */
+.modcard { position: relative; }
+.modcard:hover, .modcard:focus-within { z-index: 6; }
+.modmore { position: absolute; left: -1px; right: -1px; top: calc(100% - 22px); z-index: -1; display: grid; grid-template-rows: 0fr; opacity: 0; transform: translateY(-8px); background: var(--panel); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); padding: 22px 24px 0; box-shadow: var(--shadow-lg); pointer-events: none; transition: grid-template-rows var(--d-slow) var(--ease-out), opacity var(--d-base) var(--ease-out), transform var(--d-slow) var(--ease-out), padding-bottom var(--d-slow) var(--ease-out); }
+.modmore > .modpoints { overflow: hidden; min-height: 0; margin-top: 0; padding-top: 0; border-top-color: transparent; transition: padding-top var(--d-slow) var(--ease-out), border-top-color var(--d-base); }
+.modcard:hover .modmore, .modcard:focus-within .modmore { grid-template-rows: 1fr; opacity: 1; transform: none; padding-bottom: 18px; pointer-events: auto; }
+.modcard:hover .modmore > .modpoints, .modcard:focus-within .modmore > .modpoints { padding-top: 14px; border-top-color: var(--line); }
+.modcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: none) { .modmore { position: static; grid-template-rows: 1fr; opacity: 1; transform: none; border: 0; box-shadow: none; padding: 0; pointer-events: auto; z-index: auto; } .modmore > .modpoints { margin-top: 14px; padding-top: 14px; border-top-color: var(--line); } }
+@media (prefers-reduced-motion: reduce) { .modmore, .modmore > .modpoints, a.stat.link { transition: none; } }

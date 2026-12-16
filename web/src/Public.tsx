@@ -4,6 +4,7 @@ import { api } from './api'
 import { Brand, DevLinks, Err, Icon, THEME_FR, themeIcon, useAction, useAuth, useTheme } from './ui'
 import { CONTACT, Footer } from './Footer'
 import { ScrollProgress, useCountUp, useReveal, useTilt } from './motion'
+import { t, useLang } from './i18n'
 
 const ICONS: Record<string, React.ReactNode> = {
   qa: (<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m9 11 3 3L22 4" /></>),
@@ -77,17 +78,17 @@ const PREVIEW_ROWS = [
 
 function Fact({ n, label, sub }: { n: number; label: string; sub: string }) {
   const v = useCountUp(n, 900)
-  return <div className="fact reveal"><b>{Math.round(v ?? 0)}</b><span>{label}</span><small>{sub}</small></div>
+  return <div className="fact reveal"><b>{Math.round(v ?? 0)}</b><span>{t(label)}</span><small>{t(sub)}</small></div>
 }
 
 function ModuleCard({ m }: { m: (typeof MODULES)[number] }) {
   const tilt = useTilt()
   return (
-    <article className={`card modcard ${tilt.className}`} id={`module-${m.k}`} onPointerMove={tilt.onPointerMove} onPointerLeave={tilt.onPointerLeave}>
+    <article className={`card modcard ${tilt.className}`} id={`module-${m.k}`} tabIndex={0} onPointerMove={tilt.onPointerMove} onPointerLeave={tilt.onPointerLeave}>
       <Tile k={m.k} color={m.color} />
-      <h2>{m.title}</h2>
-      <p className="muted">{m.text}</p>
-      <ul className="modpoints">{m.points.map((p) => <li key={p}><Icon name="check" />{p}</li>)}</ul>
+      <h2>{t(m.title)}</h2>
+      <p className="muted">{t(m.text)}</p>
+      <div className="modmore" aria-hidden={false}><ul className="modpoints">{m.points.map((p) => <li key={p}><Icon name="check" />{t(p)}</li>)}</ul></div>
     </article>
   )
 }
@@ -95,6 +96,7 @@ function ModuleCard({ m }: { m: (typeof MODULES)[number] }) {
 export function Landing() {
   const { me } = useAuth()
   const [theme, toggle] = useTheme()
+  const { lang, setLang } = useLang()
   const [q, setQ] = useState('')
   const needle = q.trim().toLowerCase()
   const modules = needle ? MODULES.filter((m) => (m.title + ' ' + m.text + ' ' + m.points.join(' ')).toLowerCase().includes(needle)) : MODULES
@@ -110,21 +112,22 @@ export function Landing() {
       <header className="pubhead">
         <Brand />
         <nav className="pubmenu" aria-label="Menu principal">
-          {MENU.map((m) => <a key={m.href} href={m.href}>{m.label}</a>)}
+          {MENU.map((m) => <a key={m.href} href={m.href}>{t(m.label)}</a>)}
         </nav>
         <form className="pubsearch" role="search" onSubmit={(e) => { e.preventDefault(); document.getElementById('modules')?.scrollIntoView({ behavior: 'smooth' }) }}>
-          <input type="search" placeholder="Rechercher un module…" aria-label="Rechercher un module" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder={t('Rechercher un module…')} aria-label={t('Rechercher un module')} value={q} onChange={(e) => setQ(e.target.value)} />
           <button type="submit" aria-label="Rechercher" onClick={(e) => { const input = e.currentTarget.previousElementSibling as HTMLInputElement | null; if (input && document.activeElement !== input && !q.trim()) { e.preventDefault(); input.focus() } }}><Icon name="search" /></button>
         </form>
         <div className="pubhead-right">
-          <a className="chip" href={`mailto:${CONTACT.email}`}>Support en ligne</a>
+          <a className="chip" href={`mailto:${CONTACT.email}`}>{t('Support en ligne')}</a>
+          <button type="button" className="iconbtn lang" onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')} title={t('Changer de langue')} aria-label={t('Changer de langue')}><span className="langcode">{lang === 'fr' ? 'EN' : 'FR'}</span></button>
           <button type="button" className="iconbtn" onClick={toggle} title={`Thème : ${THEME_FR[theme]} (cliquer pour changer)`} aria-label="Changer de thème"><Icon name={themeIcon(theme)} /></button>
           {me ? (
             <Link className="pubuser" to="/app" title="Ouvrir mon espace"><span className="name">{me.user.name}</span><span className="avatar">{initials}</span></Link>
           ) : (
             <>
-              <Link className="pubuser" to="/login"><span className="name">Connexion</span></Link>
-              <Link className="btn" to="/register">Créer un compte</Link>
+              <Link className="pubuser" to="/login"><span className="name">{t('Connexion')}</span></Link>
+              <Link className="btn" to="/register">{t('Créer un compte')}</Link>
             </>
           )}
         </div>
@@ -132,20 +135,20 @@ export function Landing() {
 
       <section className="hero">
         <div className="hero-copy">
-          <span className="eyebrow h-item" style={{ ['--i' as any]: 0 }}>Plateforme SaaS · QA · Cybersécurité · Performance</span>
-          <h1 className="h-item" style={{ ['--i' as any]: 1 }}>Qualité, sécurité et performance de vos applications, <em>au même endroit</em>.</h1>
-          <p className="lead h-item" style={{ ['--i' as any]: 2 }}>SentinelX audite vos sites et API, centralise les résultats et suit les corrections. Chaque constat est accompagné de sa preuve et d'une recommandation.</p>
+          <span className="eyebrow h-item" style={{ ['--i' as any]: 0 }}>{t('Plateforme SaaS · QA · Cybersécurité · Performance')}</span>
+          <h1 className="h-item" style={{ ['--i' as any]: 1 }}>{t('Qualité, sécurité et performance de vos applications, ')}<em>{t('au même endroit')}</em>.</h1>
+          <p className="lead h-item" style={{ ['--i' as any]: 2 }}>{t("SentinelX audite vos sites et API, centralise les résultats et suit les corrections. Chaque constat est accompagné de sa preuve et d'une recommandation.")}</p>
           <div className="row h-item" style={{ ['--i' as any]: 3 }}>
-            <Link className="btn lg" to={me ? '/app' : '/register'}>Démarrer un audit</Link>
-            <a className="btn ghost lg" href="#how">Comment ça marche</a>
+            <Link className="btn lg" to={me ? '/app' : '/register'}>{t('Démarrer un audit')}</Link>
+            <a className="btn ghost lg" href="#how">{t('Comment ça marche')}</a>
           </div>
-          <p className="hero-note h-item" style={{ ['--i' as any]: 4 }}>Audits uniquement sur des cibles autorisées · contrôles non destructifs · rapports PDF, JSON, CSV, SARIF</p>
+          <p className="hero-note h-item" style={{ ['--i' as any]: 4 }}>{t('Audits uniquement sur des cibles autorisées · contrôles non destructifs · rapports PDF, JSON, CSV, SARIF')}</p>
         </div>
 
         <div className="preview h-item" style={{ ['--i' as any]: 3 }} aria-label="Exemple de rapport d'audit">
           <div className="preview-top">
-            <b>Rapport d'audit</b>
-            <span className="badge run">Exemple</span>
+            <b>{t("Rapport d'audit")}</b>
+            <span className="badge run">{t('Exemple')}</span>
           </div>
           <div className="preview-grid">
             <div className="score" style={{ ['--v' as any]: Math.round(score ?? 0) }}>{Math.round(score ?? 0)}</div>
@@ -157,7 +160,7 @@ export function Landing() {
                 ['Faible', 8, '#3b82f6', 100],
               ].map(([label, n, c, w], i) => (
                 <div className="sevrow" key={label as string}>
-                  <span>{label}</span>
+                  <span>{t(label as string)}</span>
                   <div className="bar"><i className="grow" style={{ width: `${w}%`, ['--c' as any]: c, ['--i' as any]: i }} /></div>
                   <b>{n}</b>
                 </div>
@@ -165,15 +168,15 @@ export function Landing() {
             </div>
           </div>
           <div className="preview-list">
-            {PREVIEW_ROWS.map(([t, k, l], i) => (
-              <div key={t} className="p-item" style={{ ['--i' as any]: i }}>{t} <span className={k === 'ok' ? 'badge ok' : `badge sev ${k}`}>{l}</span></div>
+            {PREVIEW_ROWS.map(([t0, k, l], i) => (
+              <div key={t0} className="p-item" style={{ ['--i' as any]: i }}>{t(t0)} <span className={k === 'ok' ? 'badge ok' : `badge sev ${k}`}>{t(l)}</span></div>
             ))}
           </div>
           <div className="float-card p-item" style={{ ['--i' as any]: 4 }}>
             <div className="ico">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS.monitor}</svg>
             </div>
-            <div><b>Application disponible</b><div className="muted small">Réponse moyenne : 182 ms</div></div>
+            <div><b>{t('Application disponible')}</b><div className="muted small">{t('Réponse moyenne : 182 ms')}</div></div>
           </div>
         </div>
       </section>
@@ -184,16 +187,16 @@ export function Landing() {
 
       <section id="how" className="how">
         <div className="section-head reveal">
-          <span className="eyebrow">Comment ça marche</span>
-          <h2 className="section-title">Quatre étapes, du périmètre à la correction</h2>
-          <p className="section-sub">Le parcours est le même pour un site vitrine, une application métier ou une API.</p>
+          <span className="eyebrow">{t('Comment ça marche')}</span>
+          <h2 className="section-title">{t('Quatre étapes, du périmètre à la correction')}</h2>
+          <p className="section-sub">{t("Le parcours est le même pour un site vitrine, une application métier ou une API.")}</p>
         </div>
         <ol className="steps">
           {STEPS.map((s, i) => (
             <li key={s.t} className="step reveal" style={{ ['--i' as any]: i }}>
               <span className="step-n">0{i + 1}</span>
-              <h3>{s.t}</h3>
-              <p className="muted">{s.d}</p>
+              <h3>{t(s.t)}</h3>
+              <p className="muted">{t(s.d)}</p>
             </li>
           ))}
         </ol>
@@ -201,9 +204,9 @@ export function Landing() {
 
       <section id="modules">
         <div className="section-head reveal">
-          <span className="eyebrow">Modules</span>
-          <h2 className="section-title">Tout ce qu'il faut pour suivre vos applications</h2>
-          <p className="section-sub">Six modules, un seul tableau de bord, des résultats clairs avec la preuve et la correction à appliquer.</p>
+          <span className="eyebrow">{t('Modules')}</span>
+          <h2 className="section-title">{t("Tout ce qu'il faut pour suivre vos applications")}</h2>
+          <p className="section-sub">{t('Six modules, un seul tableau de bord, des résultats clairs avec la preuve et la correction à appliquer.')}</p>
         </div>
         {needle && modules.length === 0 && <p className="muted">Aucun module ne correspond à « {q} ».</p>}
         <div className="grid modgrid">
@@ -213,15 +216,15 @@ export function Landing() {
 
       <section id="coverage" className="coverage">
         <div className="section-head reveal">
-          <span className="eyebrow">Périmètre</span>
-          <h2 className="section-title">Ce que couvre un audit</h2>
-          <p className="section-sub">Des contrôles concrets, chacun rattaché à une référence CWE ou OWASP, avec la preuve dans le rapport.</p>
+          <span className="eyebrow">{t('Périmètre')}</span>
+          <h2 className="section-title">{t('Ce que couvre un audit')}</h2>
+          <p className="section-sub">{t('Des contrôles concrets, chacun rattaché à une référence CWE ou OWASP, avec la preuve dans le rapport.')}</p>
         </div>
         <div className="grid g3">
           {COVERAGE.map((c, i) => (
             <div key={c.t} className="cov reveal" style={{ ['--i' as any]: i % 3 }}>
-              <h3>{c.t}</h3>
-              <ul>{c.items.map((it) => <li key={it}>{it}</li>)}</ul>
+              <h3>{t(c.t)}</h3>
+              <ul>{c.items.map((it) => <li key={it}>{t(it)}</li>)}</ul>
             </div>
           ))}
         </div>
@@ -229,14 +232,14 @@ export function Landing() {
 
       <section id="faq" className="faq">
         <div className="section-head reveal">
-          <span className="eyebrow">Questions fréquentes</span>
-          <h2 className="section-title">Autorisation, sécurité des contrôles, données</h2>
+          <span className="eyebrow">{t('Questions fréquentes')}</span>
+          <h2 className="section-title">{t('Autorisation, sécurité des contrôles, données')}</h2>
         </div>
         <div className="faq-list">
           {FAQ.map((f, i) => (
             <details key={f.q} className="faq-item reveal" style={{ ['--i' as any]: i }}>
-              <summary>{f.q}<Icon name="plus" /></summary>
-              <p>{f.a}</p>
+              <summary>{t(f.q)}<Icon name="plus" /></summary>
+              <p>{t(f.a)}</p>
             </details>
           ))}
         </div>
@@ -244,12 +247,12 @@ export function Landing() {
 
       <section className="cta-band reveal" aria-label="Commencer">
         <div>
-          <h2>Prêt à auditer votre première application ?</h2>
-          <p>Créez votre organisation, déclarez une application dont vous êtes responsable et lancez un audit en mode démonstration.</p>
+          <h2>{t('Prêt à auditer votre première application ?')}</h2>
+          <p>{t("Créez votre organisation, déclarez une application dont vous êtes responsable et lancez un audit en mode démonstration.")}</p>
         </div>
         <div className="row">
-          <Link className="btn lg" to={me ? '/app' : '/register'}>{me ? 'Ouvrir mon espace' : 'Créer un compte'}</Link>
-          <a className="btn ghost lg" href={`mailto:${CONTACT.email}`}>Nous contacter</a>
+          <Link className="btn lg" to={me ? '/app' : '/register'}>{me ? t('Ouvrir mon espace') : t('Créer un compte')}</Link>
+          <a className="btn ghost lg" href={`mailto:${CONTACT.email}`}>{t('Nous contacter')}</a>
         </div>
       </section>
     </div>
@@ -264,18 +267,18 @@ function AuthFrame({ title, intro, children, foot }: { title: string; intro: str
     <div className="auth-split">
       <aside className="auth-side" aria-hidden="true">
         <Brand />
-        <h2>Auditez, prouvez, corrigez.</h2>
+        <h2>{t('Auditez, prouvez, corrigez.')}</h2>
         <ul>
-          <li><Icon name="check" />Constats avec preuve, recommandation et référence CWE / OWASP</li>
-          <li><Icon name="check" />Aucun audit sans autorisation explicite et journalisée</li>
-          <li><Icon name="check" />Espace isolé par organisation, 4 rôles, 2FA</li>
+          <li><Icon name="check" />{t('Constats avec preuve, recommandation et référence CWE / OWASP')}</li>
+          <li><Icon name="check" />{t('Aucun audit sans autorisation explicite et journalisée')}</li>
+          <li><Icon name="check" />{t('Espace isolé par organisation, 4 rôles, 2FA')}</li>
         </ul>
       </aside>
       <div className="auth">
         <div className="auth-brand"><Brand /></div>
         <div className="card">
-          <h1>{title}</h1>
-          <p className="muted">{intro}</p>
+          <h1>{t(title)}</h1>
+          <p className="muted">{t(intro)}</p>
           {children}
         </div>
         <p className="muted">{foot}</p>
@@ -310,25 +313,25 @@ export function Login() {
   }
   if (ticket) {
     return (
-      <AuthFrame title="Vérification en deux étapes" intro="Saisissez le code à 6 chiffres de votre application d'authentification, ou un code de récupération." foot={<>Pas encore de compte ? <Link to="/register">Créer une organisation</Link></>}>
+      <AuthFrame title="Vérification en deux étapes" intro="Saisissez le code à 6 chiffres de votre application d'authentification, ou un code de récupération." foot={<>{t('Pas encore de compte ?')} <Link to="/register">{t('Créer une organisation')}</Link></>}>
         <Err msg={error} />
         <form onSubmit={submitMfa}>
-          <label className="f">Code<input autoFocus required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>
-          <button className={'btn' + (busy ? ' busy' : '')} disabled={busy}>Valider</button>
-          <button type="button" className="btn ghost" onClick={() => { setTicket(''); setCode('') }}>Retour</button>
+          <label className="f">{t('Code')}<input autoFocus required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>
+          <button className={'btn' + (busy ? ' busy' : '')} disabled={busy}>{t('Valider')}</button>
+          <button type="button" className="btn ghost" onClick={() => { setTicket(''); setCode('') }}>{t('Retour')}</button>
         </form>
       </AuthFrame>
     )
   }
   return (
-    <AuthFrame title="Connexion" intro="Accédez à l'espace de votre organisation." foot={<>Pas encore de compte ? <Link to="/register">Créer une organisation</Link></>}>
+    <AuthFrame title="Connexion" intro="Accédez à l'espace de votre organisation." foot={<>{t('Pas encore de compte ?')} <Link to="/register">{t('Créer une organisation')}</Link></>}>
       <Err msg={error} />
       <form onSubmit={submit}>
-        <label className="f">Adresse e-mail<input type="email" required autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
-        <label className="f">Mot de passe<input type="password" required autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
-        <button className={'btn' + (busy ? ' busy' : '')} disabled={busy}>Se connecter</button>
+        <label className="f">{t('Adresse e-mail')}<input type="email" required autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+        <label className="f">{t('Mot de passe')}<input type="password" required autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+        <button className={'btn' + (busy ? ' busy' : '')} disabled={busy}>{t('Se connecter')}</button>
       </form>
-      <p className="muted small" style={{ marginTop: 14, marginBottom: 0 }}><Link to="/forgot-password">Mot de passe oublié ?</Link></p>
+      <p className="muted small" style={{ marginTop: 14, marginBottom: 0 }}><Link to="/forgot-password">{t('Mot de passe oublié ?')}</Link></p>
     </AuthFrame>
   )
 }
@@ -352,21 +355,21 @@ export function Register() {
   }
   if (links) {
     return (
-      <AuthFrame title="Compte créé" intro="Un e-mail de confirmation vous a été adressé." foot={<>Déjà inscrit ? <Link to="/login">Se connecter</Link></>}>
+      <AuthFrame title="Compte créé" intro="Un e-mail de confirmation vous a été adressé." foot={<>{t('Déjà inscrit ?')} <Link to="/login">{t('Se connecter')}</Link></>}>
         <DevLinks links={links} />
-        <Link className="btn" to="/app/projects">Ouvrir mon espace</Link>
+        <Link className="btn" to="/app/projects">{t('Ouvrir mon espace')}</Link>
       </AuthFrame>
     )
   }
   return (
-    <AuthFrame title="Créer votre espace" intro="Vous serez administrateur de l'organisation créée." foot={<>Déjà inscrit ? <Link to="/login">Se connecter</Link></>}>
+    <AuthFrame title="Créer votre espace" intro="Vous serez administrateur de l'organisation créée." foot={<>{t('Déjà inscrit ?')} <Link to="/login">{t('Se connecter')}</Link></>}>
       <Err msg={error} />
       <form onSubmit={submit}>
-        <label className="f">Votre nom<input required value={f.name} onChange={set('name')} autoComplete="name" /></label>
-        <label className="f">Nom de l'organisation<input required value={f.orgName} onChange={set('orgName')} autoComplete="organization" /></label>
-        <label className="f">Adresse e-mail<input type="email" required value={f.email} onChange={set('email')} autoComplete="email" /></label>
-        <label className="f">Mot de passe<input type="password" required minLength={10} value={f.password} onChange={set('password')} autoComplete="new-password" /><span className="hint">10 caractères minimum, deux types de caractères, sans votre nom ni votre e-mail.</span></label>
-        <button className={'btn' + (busy ? ' busy' : '')} disabled={busy}>Créer le compte</button>
+        <label className="f">{t('Votre nom')}<input required value={f.name} onChange={set('name')} autoComplete="name" /></label>
+        <label className="f">{t("Nom de l'organisation")}<input required value={f.orgName} onChange={set('orgName')} autoComplete="organization" /></label>
+        <label className="f">{t('Adresse e-mail')}<input type="email" required value={f.email} onChange={set('email')} autoComplete="email" /></label>
+        <label className="f">{t('Mot de passe')}<input type="password" required minLength={10} value={f.password} onChange={set('password')} autoComplete="new-password" /><span className="hint">{t('10 caractères minimum, deux types de caractères, sans votre nom ni votre e-mail.')}</span></label>
+        <button className={'btn' + (busy ? ' busy' : '')} disabled={busy}>{t('Créer le compte')}</button>
       </form>
     </AuthFrame>
   )
